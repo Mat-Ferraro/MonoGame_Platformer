@@ -200,6 +200,621 @@
         "Mass": 1,
         "CollisionMask": "Terrain, Platform, Dynamic, Character",
         "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 15,
+        "Material": "Metal",
+        "X": 13,
+        "Y": 27,
+        "HalfWidth": 0.8,
+        "HalfHeight": 0.35,
+        "Mass": 1,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 1.25,
+        "AngularDamping": 0
+      },
+      {
+        "Id": 16,
+        "Material": "Wood",
+        "X": 12.3,
+        "Y": 27,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": 0
+      },
+      {
+        "Id": 17,
+        "Material": "Wood",
+        "X": 15,
+        "Y": 27,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.4,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "Angle": 0.25
+      },
+      {
+        "Id": 18,
+        "Material": "Wood",
+        "X": 66,
+        "Y": 21,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform",
+        "AngularDamping": 0.15,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 19,
+        "Material": "Wood",
+        "X": 72.75,
+        "Y": 19.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": false,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 20,
+        "Material": "Wood",
+        "X": 74.75,
+        "Y": 19.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": -2,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 21,
+        "Material": "Wood",
+        "X": 69.5,
+        "Y": 19.5,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.5333333333333333,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Polygon",
+        "Vertices": [
+          [
+            -0.6,
+            -0.4
+          ],
+          [
+            0.6,
+            -0.4
+          ],
+          [
+            0,
+            0.4
+          ]
+        ],
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "Angle": 0
+      }
+    ],
+    "ROTATION_LAB": [
+      {
+        "Id": 1,
+        "Material": "Metal",
+        "X": 8,
+        "Y": 8,
+        "HalfWidth": 1,
+        "HalfHeight": 0.45,
+        "Mass": 1,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 1.5,
+        "AngularDamping": 0
+      },
+      {
+        "Id": 2,
+        "Material": "Metal",
+        "X": 13,
+        "Y": 8,
+        "HalfWidth": 1,
+        "HalfHeight": 0.45,
+        "Mass": 4,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 0,
+        "AngularDamping": 0
+      },
+      {
+        "Id": 3,
+        "Material": "Metal",
+        "X": 18,
+        "Y": 8,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.6,
+        "Mass": 1,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 0,
+        "AngularDamping": 0
+      },
+      {
+        "Id": 4,
+        "Material": "Metal",
+        "X": 23,
+        "Y": 8,
+        "HalfWidth": 1,
+        "HalfHeight": 0.45,
+        "Mass": 1,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 2,
+        "AngularDamping": 1
+      },
+      {
+        "Id": 5,
+        "Material": "Wood",
+        "X": 8,
+        "Y": 6,
+        "HalfWidth": 0.65,
+        "HalfHeight": 0.45,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "Angle": 0.35
+      },
+      {
+        "Id": 6,
+        "Material": "Wood",
+        "X": 13,
+        "Y": 4.6,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.6,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": 3
+      },
+      {
+        "Id": 7,
+        "Material": "Wood",
+        "X": 18,
+        "Y": 5.1,
+        "HalfWidth": 0.4,
+        "HalfHeight": 1.1,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15
+      },
+      {
+        "Id": 8,
+        "Material": "Wood",
+        "X": 23,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15
+      },
+      {
+        "Id": 9,
+        "Material": "Wood",
+        "X": 23,
+        "Y": 5.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15
+      },
+      {
+        "Id": 10,
+        "Material": "Wood",
+        "X": 23,
+        "Y": 6.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15
+      },
+      {
+        "Id": 11,
+        "Material": "Wood",
+        "X": 34,
+        "Y": 6,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform",
+        "AngularDamping": 0.15,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 12,
+        "Material": "Wood",
+        "X": 43,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform",
+        "AngularDamping": 0.15,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 13,
+        "Material": "Wood",
+        "X": 50,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform",
+        "AngularDamping": 0.15,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 14,
+        "Material": "Wood",
+        "X": 60,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": 2,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 15,
+        "Material": "Wood",
+        "X": 63,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": false,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 16,
+        "Material": "Wood",
+        "X": 64,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": false,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "CrushResponse": "StopPlatform"
+      }
+    ],
+    "SURFACE_INTERACTION_LAB": [
+      {
+        "Id": 1,
+        "Material": "Wood",
+        "X": 5.75,
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true
+      },
+      {
+        "Id": 2,
+        "Material": "Wood",
+        "X": 14,
+        "Y": 6.6,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 3,
+        "Material": "Wood",
+        "X": 22.5,
+        "Y": 8.65,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 4,
+        "Material": "Wood",
+        "X": 32.25,
+        "Y": 6.65,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 5,
+        "Material": "Wood",
+        "X": 42,
+        "Y": 9.65,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 6,
+        "Material": "Wood",
+        "X": 51,
+        "Y": 8.15,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 7,
+        "Material": "Wood",
+        "X": 62.5,
+        "Y": 9.15,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 8,
+        "Material": "Wood",
+        "X": 72,
+        "Y": 9.6,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "VelocityX": 0,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 9,
+        "Material": "Wood",
+        "X": 80,
+        "Y": 5.6,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.5333333333333333,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Polygon",
+        "Vertices": [
+          [
+            -0.6,
+            -0.4
+          ],
+          [
+            0.6,
+            -0.4
+          ],
+          [
+            0,
+            0.4
+          ]
+        ],
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "Angle": 0.25,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
+      },
+      {
+        "Id": 10,
+        "Material": "Wood",
+        "X": 85,
+        "Y": 5.4,
+        "HalfWidth": 1.05,
+        "HalfHeight": 0.4,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Polygon",
+        "Vertices": [
+          [
+            0.65,
+            -0.4
+          ],
+          [
+            0.7535276180410083,
+            -0.38637033051562736
+          ],
+          [
+            0.85,
+            -0.3464101615137755
+          ],
+          [
+            0.932842712474619,
+            -0.282842712474619
+          ],
+          [
+            0.9964101615137755,
+            -0.2
+          ],
+          [
+            1.0363703305156273,
+            -0.10352761804100828
+          ],
+          [
+            1.05,
+            0.0
+          ],
+          [
+            1.0363703305156273,
+            0.10352761804100828
+          ],
+          [
+            0.9964101615137755,
+            0.19999999999999996
+          ],
+          [
+            0.932842712474619,
+            0.282842712474619
+          ],
+          [
+            0.85,
+            0.3464101615137755
+          ],
+          [
+            0.7535276180410084,
+            0.3863703305156273
+          ],
+          [
+            0.65,
+            0.4
+          ],
+          [
+            -0.65,
+            0.4
+          ],
+          [
+            -0.7535276180410083,
+            0.38637033051562736
+          ],
+          [
+            -0.85,
+            0.3464101615137755
+          ],
+          [
+            -0.932842712474619,
+            0.28284271247461906
+          ],
+          [
+            -0.9964101615137755,
+            0.20000000000000015
+          ],
+          [
+            -1.0363703305156273,
+            0.10352761804100824
+          ],
+          [
+            -1.05,
+            4.898587196589413e-17
+          ],
+          [
+            -1.0363703305156275,
+            -0.10352761804100814
+          ],
+          [
+            -0.9964101615137756,
+            -0.1999999999999999
+          ],
+          [
+            -0.932842712474619,
+            -0.282842712474619
+          ],
+          [
+            -0.8499999999999999,
+            -0.34641016151377557
+          ],
+          [
+            -0.7535276180410083,
+            -0.38637033051562736
+          ],
+          [
+            -0.6500000000000001,
+            -0.4
+          ]
+        ],
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AngularDamping": 0.15,
+        "Angle": 0.15,
+        "ShapeCharacterCoupling": true,
+        "AllowSleep": true
       }
     ]
   }

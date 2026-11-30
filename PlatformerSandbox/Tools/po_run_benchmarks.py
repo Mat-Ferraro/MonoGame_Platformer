@@ -215,7 +215,7 @@ def validate_pb_tick_window(c, metadata):
     if start-int(metadata['PB warmup start tick'])<c['pb_warmup_ticks']:
         raise ValueError('short PB warmup')
     if c.get('pb_platform_script'):
-        if metadata.get('PB workload version')!='7': raise ValueError('wrong PB workload version')
+        if metadata.get('PB workload version')!='13': raise ValueError('wrong PB workload version')
         if min(int(metadata[k]) for k in ('PB measured platform commands','PB measured deaths','PB measured respawns'))<=0:
             raise ValueError('platform or lifecycle workload not exercised')
         if int(metadata.get('PB prop pair impacts','0'))<=0: raise ValueError('prop-to-prop impact workload not exercised')

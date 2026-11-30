@@ -19,6 +19,7 @@ public sealed class SteerableJumpStepResult
             (assists ?? Array.Empty<CollisionAssistEvent>()).Clone());
     }
 
+    public CharacterCrushEvent? Crush { get; internal init; }
     public Aabb Bounds { get; }
     public Vector2D Velocity { get; }
     public bool IsGrounded { get; }

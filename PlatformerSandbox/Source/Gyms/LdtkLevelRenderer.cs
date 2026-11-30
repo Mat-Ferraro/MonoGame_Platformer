@@ -10,6 +10,7 @@ using PlatformerSandbox.Foundation.Presentation.Particles;
 using PlatformerSandbox.Foundation.Presentation.Lighting;
 using PlatformerSandbox.Presentation;
 using PlatformerSandbox.Gameplay.Content;
+using PlatformerSandbox.Gameplay.GameFlow;
 using PlatformerSandbox.Gameplay.World;
 
 namespace PlatformerSandbox.Gyms;
@@ -110,6 +111,7 @@ internal static class LdtkLevelRenderer
         {
             foreach (var collider in VisibleColliders(world,view))
             {
+                if(collider.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,new Color(97,119,141),Color.MediumPurple);continue;}
                 Rectangle rect = WorldRect(collider.Bounds);
                 batch.Draw(pixel, rect, hasVisuals ? new Color(35, 56, 63) :
                     new Color(97, 119, 141));
@@ -127,6 +129,7 @@ internal static class LdtkLevelRenderer
         // in this development scene even if the gray collision backing is off.
         foreach (var platform in world.MovingPlatforms)
         {
+            if(platform.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,new Color(93,163,184),Color.MediumTurquoise);continue;}
             Rectangle rect = WorldRect(platform.Bounds);
             batch.Draw(pixel, rect, new Color(93, 163, 184) * 0.85f);
             batch.Draw(pixel, new Rectangle(rect.Left, rect.Top,
@@ -165,6 +168,7 @@ internal static class LdtkLevelRenderer
         {
             foreach (var collider in VisibleColliders(world,view))
             {
+                if(collider.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,Color.Transparent,Color.Orange,false);continue;}
                 Rectangle rect = WorldRect(collider.Bounds);
                 batch.Draw(pixel, new Rectangle(rect.Left, rect.Top, rect.Width, 2),
                     new Color(255, 210, 92));
@@ -220,7 +224,7 @@ internal static class LdtkLevelRenderer
                 "  OUTLINES: " + (showCollisionDebug ? "ON" : "OFF"),
                 new Color(209, 220, 235), 1);
             GymDebugText.Draw(batch, pixel, 27, 121,
-                "A/D SPACE MOVE  R RESPAWN  T RELOAD  P PAUSE",
+                GameLevelIds.ResetRestartsLevel(level.World.LevelId) ? "A/D SPACE MOVE  R/T RESTART  P PAUSE" : "A/D SPACE MOVE  R RESPAWN  T RELOAD  P PAUSE",
                 new Color(209, 220, 235), 1);
             GymDebugText.Draw(batch, pixel, 27, 139,
                 paused ? "PAUSED" : "EDIT LDTK > SAVE > T TO RELOAD LATEST FILE",
@@ -285,6 +289,7 @@ internal static class LdtkLevelRenderer
             {
                 foreach (var collider in VisibleColliders(world,view))
                 {
+                    if(collider.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,new Color(97,119,141),Color.MediumPurple);continue;}
                     CameraScreenRect c = view.WorldRect(collider.Bounds);
                     Rectangle rect = new(c.X, c.Y, c.Width, c.Height);
                     batch.Draw(pixel, rect, hasVisuals ? new Color(35, 56, 63) : new Color(97, 119, 141));
@@ -295,6 +300,7 @@ internal static class LdtkLevelRenderer
             }
             foreach (var platform in world.MovingPlatforms)
             {
+                if(platform.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,new Color(93,163,184),Color.MediumTurquoise);continue;}
                 CameraScreenRect c = view.WorldRect(platform.Bounds);
                 Rectangle rect = new(c.X, c.Y, c.Width, c.Height);
                 batch.Draw(pixel, rect, new Color(93, 163, 184) * .85f);
@@ -368,6 +374,7 @@ internal static class LdtkLevelRenderer
         if (showCollisionDebug)
             foreach (var collider in VisibleColliders(world,view))
             {
+                if(collider.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,Color.Transparent,Color.Orange,false);continue;}
                 CameraScreenRect c = view.WorldRect(collider.Bounds);
                 Rectangle r = new(c.X, c.Y, c.Width, c.Height);
                 batch.Draw(pixel, new Rectangle(r.Left, r.Top, Math.Max(1, r.Width), 2), Color.Orange);
@@ -396,7 +403,7 @@ internal static class LdtkLevelRenderer
                 "  BACKING: " + (showBacking ? "ON" : "OFF"),
                 new Color(209, 220, 235), 1);
             GymDebugText.Draw(batch, pixel, 27, 121,
-                "A/D SPACE MOVE  R RESPAWN  T RELOAD  P PAUSE",
+                GameLevelIds.ResetRestartsLevel(level.World.LevelId) ? "A/D SPACE MOVE  R/T RESTART  P PAUSE" : "A/D SPACE MOVE  R RESPAWN  T RELOAD  P PAUSE",
                 new Color(209, 220, 235), 1);
             GymDebugText.Draw(batch, pixel, 27, 139,
                 paused ? "PAUSED" : "EDIT LDTK > SAVE > T TO RELOAD",

@@ -1,6 +1,7 @@
 using PlatformerSandbox.Foundation.Geometry;
 using PlatformerSandbox.Simulation.Collision.Detection;
 using PlatformerSandbox.Simulation.MovingPlatforms;
+using PlatformerSandbox.Simulation.Physics;
 
 namespace PlatformerSandbox.Gameplay.World;
 
@@ -91,16 +92,16 @@ public sealed class WorldDefinition
             ArgumentNullException.ThrowIfNull(spawn);
             if (!_spawnById.TryAdd(spawn.Id, spawn))
                 throw new ArgumentException("Duplicate spawn ID.", nameof(spawnPoints));
-            if (spawn.MovingPlatformId is int id && !_platformById.ContainsKey(id))
+            if (spawn.MovingPlatformId is int id && (!_platformById.TryGetValue(id,out var anchor)||anchor.IsShapeOnly))
                 throw new ArgumentException("Spawn references an unknown moving platform.", nameof(spawnPoints));
 
             // Author-time geometry correctness. The motor independently
             // revalidates any spawned character against the live world time.
             foreach (StaticAabbCollider collider in _staticColliders)
-                if (Overlaps(spawn.BoundsAtStart, collider.Bounds))
+                if (collider.CollisionShape is { } terrainShape ? RotatedCollision.Query(RotatedShape.FromAabb(spawn.BoundsAtStart),terrainShape).Separation < -1e-7 : Overlaps(spawn.BoundsAtStart, collider.Bounds))
                     throw new ArgumentException("Spawn intersects static geometry at time zero.", nameof(spawnPoints));
             foreach (MovingPlatformTrajectory platform in _movingPlatforms)
-                if (Overlaps(spawn.BoundsAtStart, platform.InitialBounds))
+                if (platform.InitialShape is { } platformShape ? RotatedCollision.Query(RotatedShape.FromAabb(spawn.BoundsAtStart),platformShape).Separation < -1e-7 : Overlaps(spawn.BoundsAtStart, platform.InitialBounds))
                     throw new ArgumentException("Spawn intersects a platform at time zero.", nameof(spawnPoints));
         }
         LevelId = levelId;

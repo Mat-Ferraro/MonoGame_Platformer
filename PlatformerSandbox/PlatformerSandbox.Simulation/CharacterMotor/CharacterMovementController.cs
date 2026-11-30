@@ -50,6 +50,43 @@ public sealed class CharacterMovementController
     private double _externalHorizontalSpeed;
     private int _jumpsStarted;
     private bool _ledgeCatchUsed;
+    private StaticAabbCollider[]? _surfaceTerrain;
+    private MovingPlatformTrajectory[] _surfacePlatforms = [];
+    private SurfaceLocomotion.Support? _surfaceSupport;
+    private bool _surfaceJumping;
+    private SurfaceLocomotion.Flight? _surfaceFlight;
+    private double _surfaceSlope=45;
+    public int LastSurfaceSubsteps { get; private set; }
+
+    /// <summary>Install the true-shape geometry for the experimental surface path.
+    /// Only shaped worlds opt in; regular worlds retain analytical locomotion.</summary>
+    public void UseSurfaceGeometry(IReadOnlyList<StaticAabbCollider> terrain,
+        IReadOnlyList<MovingPlatformTrajectory> moving,double maxSlopeDegrees=45)
+    {
+        if(!double.IsFinite(maxSlopeDegrees)||maxSlopeDegrees<=0||maxSlopeDegrees>=90)throw new ArgumentOutOfRangeException(nameof(maxSlopeDegrees));
+        bool initialize=_surfaceTerrain is null;
+        _surfaceTerrain=terrain.ToArray();_surfacePlatforms=moving.ToArray();_surfaceSlope=maxSlopeDegrees;
+        if(initialize)
+        {
+            _surfaceSupport=SurfaceLocomotion.InitialSupport(_bounds,_surfaceTerrain,_surfacePlatforms,_elapsedSeconds,_surfaceSlope);
+            _grounded=_surfaceSupport is not null;
+            _velocity=_surfaceSupport?.Velocity??_velocity;
+        }
+    }
+    private CharacterControlStepResult StepSurface(double duration,HorizontalDirection direction,bool jump,bool release,bool grace,double external)
+    {
+        bool started=jump&&(_grounded||grace)&&!_surfaceJumping;
+        var result=SurfaceLocomotion.Step(_bounds,_velocity,_surfaceSupport,_grounded,_surfaceJumping,_surfaceFlight,started,release,
+            external,_externalHorizontalSpeed,direction,_groundMotion,_airMotion,_heldFlight,_releaseConstraints,_descentConstraints,_gravity,_elapsedSeconds,_elapsedSeconds+duration,
+            _surfaceTerrain!,_surfacePlatforms,_surfaceSlope);
+        if(result.Crush is { } crush)return new CharacterControlStepResult(_bounds,_velocity,_grounded,IsJumping,false,_jumpsStarted,_elapsedSeconds,duration,result.Contacts){Crush=crush};
+        _bounds=result.Bounds;_velocity=result.Velocity;_surfaceSupport=result.Ground;_grounded=result.Ground is not null;
+        _surfaceJumping=result.Jumping;_surfaceFlight=result.JumpFlight;_jumpMotor=null;_supportPlatform=null;_onMovingPlatform=false;_elapsedSeconds+=duration;
+        _externalHorizontalSpeed=external;if(started)_jumpsStarted++;
+        LastSurfaceSubsteps=result.Substeps;
+        LastStepAssists=[];LastStepRecoveries=[];LastStepContactTrace=[];LastFault=null;
+        return Snapshot(started,duration,result.Contacts);
+    }
 
     public CharacterMovementController(
         Aabb initialBounds,
@@ -114,10 +151,11 @@ public sealed class CharacterMovementController
         foreach (StaticAabbCollider obstacle in _obstacles)
         {
             ArgumentNullException.ThrowIfNull(obstacle);
+            if(obstacle.IsShapeOnly)throw new ArgumentException("Shape-only surfaces require a shape-aware motor query.",nameof(staticObstacles));
             if (!ids.Add(obstacle.Id))
                 throw new ArgumentException("Collider IDs must be unique.", nameof(staticObstacles));
             if (AabbCollisionDetector.Overlaps(initialBounds, obstacle.Bounds))
-                throw new InvalidOperationException("Initial body overlaps a static collider.");
+                throw new InvalidOperationException($"Initial body overlaps a static collider {obstacle.Id}: body {initialBounds}, collider {obstacle.Bounds}, world time {initialWorldTimeSeconds:R}.");
         }
 
         var moving = new List<MovingPlatformTrajectory>();
@@ -127,6 +165,7 @@ public sealed class CharacterMovementController
         foreach (MovingPlatformTrajectory platform in moving)
         {
             ArgumentNullException.ThrowIfNull(platform);
+            if(platform.IsShapeOnly)throw new ArgumentException("Shape-only platforms require a shape-aware motor query.");
             if (!ids.Add(platform.Id))
                 throw new ArgumentException(
                     "Moving and static collider IDs must be globally unique.",
@@ -165,14 +204,14 @@ public sealed class CharacterMovementController
     public Aabb Bounds => _bounds;
     public Vector2D Velocity => _velocity;
     public bool IsGrounded => _grounded;
-    public bool IsJumping => _jumpMotor is not null;
-    public bool IsJumpEarlyReleased => _jumpMotor?.IsEarlyReleased ?? false;
+    public bool IsJumping => _surfaceTerrain is not null ? _surfaceJumping : _jumpMotor is not null;
+    public bool IsJumpEarlyReleased => _surfaceTerrain is not null ? _surfaceFlight?.Reference.IsEarlyReleased??false : _jumpMotor?.IsEarlyReleased ?? false;
     public int JumpsStarted => _jumpsStarted;
     public double ElapsedSeconds => _elapsedSeconds;
     public double ExternalHorizontalSpeed => _externalHorizontalSpeed;
-    public int? MovingSupportId => _supportPlatform?.Id;
+    public int? MovingSupportId => _surfaceTerrain is not null ? (_surfaceSupport is {Moving:true} s?s.Id:null) : _supportPlatform?.Id;
     public bool HasTransientMovingGeometry => _movingPlatforms.Any(p=>p.IsTickMotion);
-    public Vector2D MovingSupportVelocity(double time)=>_supportPlatform?.Evaluate(time).Velocity??Vector2D.Zero;
+    public Vector2D MovingSupportVelocity(double time)=>_surfaceTerrain is not null ? _surfaceSupport?.Velocity??Vector2D.Zero : _supportPlatform?.Evaluate(time).Velocity??Vector2D.Zero;
     public PlatformObstructionPolicy ObstructionPolicy => _obstructionPolicy;
     public CollisionAssistancePolicy AssistancePolicy => _assistancePolicy;
     public IReadOnlyList<CollisionAssistEvent> LastStepAssists { get; private set; } =
@@ -220,6 +259,7 @@ public sealed class CharacterMovementController
         ArgumentNullException.ThrowIfNull(geometry);
         if (ReferenceEquals(_obstacles, geometry)) return;
         var next=SpatialColliderSet.Wrap(geometry);
+        if(next.Any(c=>c.IsShapeOnly))throw new ArgumentException("Shape-only surfaces cannot enter the AABB motor.",nameof(geometry));
         if(next.Any(c=>AabbCollisionDetector.Overlaps(_bounds,c.Bounds)))
             throw new InvalidOperationException("Character starts inside a solid tick collider.");
         _obstacles=next;
@@ -233,6 +273,7 @@ public sealed class CharacterMovementController
     public void UseTickMovingGeometry(IReadOnlyList<StaticAabbCollider> geometry,
         MovingPlatformTrajectory[] moving, int? dynamicSupportId)
     {
+        if(moving.Any(p=>p.IsShapeOnly))throw new ArgumentException("Shape-only platforms cannot enter the AABB motor.",nameof(moving));
         var prior=_supportPlatform;
         var priorVelocity=prior?.Evaluate(_elapsedSeconds).Velocity??Vector2D.Zero;
         _movingPlatforms=moving;
@@ -263,6 +304,17 @@ public sealed class CharacterMovementController
         bool jumpReleasedThisStep = false, bool jumpGraceAuthorized = false,
         double externalHorizontalSpeed = 0.0)
     {
+        var result = StepOnWorldTimelineOutcome(worldStartSeconds, worldEndSeconds, direction, jumpPressedThisStep, jumpReleasedThisStep, jumpGraceAuthorized, externalHorizontalSpeed);
+        if (result.Crush is { } crush) throw RecordExplicitCrush(crush);
+        return result;
+    }
+
+    public CharacterControlStepResult StepOnWorldTimelineOutcome(
+        double worldStartSeconds, double worldEndSeconds,
+        HorizontalDirection direction, bool jumpPressedThisStep,
+        bool jumpReleasedThisStep = false, bool jumpGraceAuthorized = false,
+        double externalHorizontalSpeed = 0.0)
+    {
         if (!double.IsFinite(worldStartSeconds) ||
             !double.IsFinite(worldEndSeconds) ||
             worldStartSeconds < 0.0 || worldEndSeconds <= worldStartSeconds)
@@ -274,7 +326,7 @@ public sealed class CharacterMovementController
         if (_elapsedSeconds + durationSeconds != worldEndSeconds)
             throw new InvalidOperationException(
                 "Scheduled interval cannot be represented on character clock.");
-        return Step(durationSeconds, direction, jumpPressedThisStep,
+        return StepOutcome(durationSeconds, direction, jumpPressedThisStep,
             jumpReleasedThisStep, jumpGraceAuthorized, externalHorizontalSpeed);
     }
 
@@ -291,6 +343,16 @@ public sealed class CharacterMovementController
         bool jumpPressedThisStep, bool jumpReleasedThisStep = false,
         bool jumpGraceAuthorized = false, double externalHorizontalSpeed = 0.0)
     {
+        var result = StepOutcome(durationSeconds, direction, jumpPressedThisStep, jumpReleasedThisStep, jumpGraceAuthorized, externalHorizontalSpeed);
+        if (result.Crush is { } crush) throw RecordExplicitCrush(crush);
+        return result;
+    }
+
+    public CharacterControlStepResult StepOutcome(
+        double durationSeconds, HorizontalDirection direction,
+        bool jumpPressedThisStep, bool jumpReleasedThisStep = false,
+        bool jumpGraceAuthorized = false, double externalHorizontalSpeed = 0.0)
+    {
         if (!double.IsFinite(externalHorizontalSpeed) ||
             Math.Abs(externalHorizontalSpeed) > 10000.0)
             throw new ArgumentOutOfRangeException(nameof(externalHorizontalSpeed));
@@ -302,6 +364,7 @@ public sealed class CharacterMovementController
         if (durationSeconds == 0.0)
             return Snapshot(false, 0.0, []);
 
+        if(_surfaceTerrain is not null)return StepSurface(durationSeconds,direction,jumpPressedThisStep,jumpReleasedThisStep,jumpGraceAuthorized,externalHorizontalSpeed);
         double endTime = _elapsedSeconds + durationSeconds;
         if (!double.IsFinite(endTime) || endTime <= _elapsedSeconds)
             throw new OverflowException("Controller clock cannot advance at finite precision.");
@@ -364,9 +427,10 @@ public sealed class CharacterMovementController
 
         if (nextJump is not null)
         {
-            SteerableJumpStepResult result = nextJump.Step(
+            SteerableJumpStepResult result = nextJump.StepOutcome(
                 durationSeconds, direction, jumpReleasedThisStep,
                 externalHorizontalSpeed);
+            if (result.Crush is { } jumpCrush) return Crushed(jumpCrush);
             stepAssists = result.Assists;
             nextBounds = result.Bounds;
             nextVelocity = result.Velocity;
@@ -441,13 +505,14 @@ public sealed class CharacterMovementController
                             MovingPlatformTrajectory currentSupport = nextSupport;
                             MovingPlatformSample floor = currentSupport.Evaluate(now);
                             MovingPlatformRideEventResult ride =
-                                MovingPlatformRideEventScheduler.Step(
+                                MovingPlatformRideEventScheduler.StepOutcome(
                                     currentSupport, now, pending, nextBounds,
                                     nextVelocity.X - floor.Velocity.X, 0.0,
                                     _obstacles,
                                     _movingPlatforms.Where(p => p.Id != currentSupport.Id).ToArray(),
                                     Math.Max(1, _maxContactEvents - landingContacts.Count));
 
+                            if (ride.Crush is { } landingCrush) return Crushed(landingCrush);
                             foreach (CharacterControlContact contact in ride.Contacts)
                                 landingContacts.Add(new CharacterControlContact(
                                     contact.ColliderId,
@@ -495,6 +560,7 @@ public sealed class CharacterMovementController
                         continuation._jumpMotor = null;
                         var tail = continuation.StepFreeOrGround(remaining, direction,
                             faultSession, nextLedgeCatchUsed, nextVelocity, externalHorizontalSpeed);
+                        if (tail.Crush is { } tailCrush) return Crushed(tailCrush);
                         var combinedContacts = contacts.Concat(tail.Contacts.Select(c => new CharacterControlContact(
                             c.ColliderId, processed + c.TimeWithinStepSeconds, c.Normal,
                             c.IncomingVelocity, c.OutgoingVelocity))).ToList();
@@ -517,6 +583,7 @@ public sealed class CharacterMovementController
             var free = StepFreeOrGround(durationSeconds, direction,
                 faultSession, nextLedgeCatchUsed, startVelocity,
                 externalHorizontalSpeed);
+            if (free.Crush is { } freeCrush) return Crushed(freeCrush);
             nextBounds = free.Bounds;
             nextVelocity = free.Velocity;
             nextGrounded = free.Grounded;
@@ -571,7 +638,7 @@ public sealed class CharacterMovementController
 
         if (OpposingSurfaceCrushDetector.AtPenetratingSideEndpoint(_bounds, nextBounds,
                 _elapsedSeconds, endTime, _obstacles, _movingPlatforms) is { } endpointCrush)
-            throw new CharacterCrushException(endpointCrush);
+            return Crushed(endpointCrush);
 
         // A static top contact can finish one or two binary64 ULPs below the
         // authored grid surface after multiple analytical motion phases.
@@ -591,8 +658,9 @@ public sealed class CharacterMovementController
         // All motor paths (including analytical jump and rider handoffs)
         // must publish a box valid against the authoritative moving geometry.
         // Never defer a bad endpoint to the next tick's strict validator.
-        OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(nextBounds,
-            endTime, _obstacles, _movingPlatforms);
+        if (OpposingSurfaceCrushDetector.FindClosingSideContact(nextBounds,
+            endTime, _obstacles, _movingPlatforms) is { } closingCrush1)
+                    return Crushed(closingCrush1);
         foreach (var platform in _movingPlatforms)
         {
             var endSample = platform.Evaluate(endTime);
@@ -681,9 +749,20 @@ public sealed class CharacterMovementController
         }
     }
 
+    private CharacterCrushException RecordExplicitCrush(CharacterCrushEvent crush)
+    {
+        var error = new CharacterCrushException(crush);
+        LastFault = new SimulationFaultSnapshot(_elapsedSeconds, _bounds, _velocity, _grounded,
+            MovingSupportId, error.GetType().Name, error.Message, Array.Empty<SimulationContactTrace>());
+        return error;
+    }
+
+    private CharacterControlStepResult Crushed(CharacterCrushEvent crush) =>
+        new(_bounds, _velocity, _grounded, IsJumping, false, _jumpsStarted, _elapsedSeconds, 0, []) { Crush = crush };
+
     private (Aabb Bounds, Vector2D Velocity, bool Grounded,
         MovingPlatformTrajectory? Support, CharacterControlContact[] Contacts,
-        CollisionAssistEvent[] Assists, bool LedgeCatchUsed) StepFreeOrGround(
+        CollisionAssistEvent[] Assists, bool LedgeCatchUsed, CharacterCrushEvent? Crush) StepFreeOrGround(
         double duration, HorizontalDirection direction,
         SimulationFaultSession faultSession, bool ledgeCatchUsed,
         Vector2D startingVelocity, double externalHorizontalSpeed)
@@ -755,8 +834,9 @@ public sealed class CharacterMovementController
             if (support is null)
             {
                 if (contacts.Count > 0)
-                    OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds,
-                        _elapsedSeconds + elapsed, _obstacles, _movingPlatforms);
+                    if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds,
+                        _elapsedSeconds + elapsed, _obstacles, _movingPlatforms) is { } closingCrush1)
+                    return (default, default, false, null, [], [], false, closingCrush1);
                 bool corrected = false;
                 foreach (MovingPlatformTrajectory candidate in _movingPlatforms)
                 {
@@ -921,13 +1001,14 @@ public sealed class CharacterMovementController
                         support, bounds, movingFloorWorldTime, rideDuration,
                         localV + externalHorizontalSpeed, relativeAcceleration, _movingPlatforms);
                 if (movingSqueeze is not null)
-                    throw new CharacterCrushException(movingSqueeze);
+                    return (default, default, false, null, [], [], false, movingSqueeze);
 
-                MovingPlatformRideEventResult ride = MovingPlatformRideEventScheduler.Step(
+                MovingPlatformRideEventResult ride = MovingPlatformRideEventScheduler.StepOutcome(
                     support, movingFloorWorldTime, rideDuration, bounds,
                     localV + externalHorizontalSpeed, relativeAcceleration, _obstacles,
                     _movingPlatforms.Where(p => p.Id != support.Id).ToArray(),
                     Math.Max(1, _maxContactEvents - contacts.Count - supportDepartures));
+                if (ride.Crush is { } rideCrush) return (default, default, false, null, [], [], false, rideCrush);
                 foreach (CharacterControlContact contact in ride.Contacts)
                     contacts.Add(new CharacterControlContact(
                         contact.ColliderId,
@@ -1127,7 +1208,7 @@ public sealed class CharacterMovementController
                             bounds, projectedBody, _elapsedSeconds + elapsed,
                             advance, _obstacles, _movingPlatforms);
                     if (overheadCrush is not null)
-                        throw new CharacterCrushException(overheadCrush);
+                        return (default, default, false, null, [], [], false, overheadCrush);
                 }
 
                 CharacterCrushEvent? horizontalCrush =
@@ -1135,7 +1216,7 @@ public sealed class CharacterMovementController
                         bounds, projectedBody, _elapsedSeconds + elapsed,
                         advance, _obstacles, _movingPlatforms);
                 if (horizontalCrush is not null)
-                    throw new CharacterCrushException(horizontalCrush);
+                    return (default, default, false, null, [], [], false, horizontalCrush);
             }
 
             Vector2D acceleration = new(ax, grounded ? 0.0 : _gravity);
@@ -1151,10 +1232,11 @@ public sealed class CharacterMovementController
                         "Controller collision event budget exhausted.", contacts);
 
                 UnifiedAcceleratedStepResult unified =
-                    UnifiedAcceleratedKinematicStepper.Step(
+                    UnifiedAcceleratedKinematicStepper.StepOutcome(
                         bounds, velocity, acceleration, _elapsedSeconds + elapsed,
                         advance, _obstacles, _movingPlatforms,
                         CollisionResponseMode.Slide, availableContacts, faultSession);
+                if (unified.Crush is { } unifiedCrush) return (default, default, false, null, [], [], false, unifiedCrush);
                 if (contacts.Count + unified.Contacts.Count + supportDepartures >
                     _maxContactEvents)
                     throw EventBudgetExceeded(
@@ -1191,11 +1273,12 @@ public sealed class CharacterMovementController
             if (staticEventBudget < 1)
                 throw EventBudgetExceeded(
                     "Controller event limit exceeded during ground motion.", contacts);
-            UnifiedAcceleratedStepResult result = UnifiedAcceleratedKinematicStepper.Step(
+            UnifiedAcceleratedStepResult result = UnifiedAcceleratedKinematicStepper.StepOutcome(
                 bounds, velocity, acceleration, _elapsedSeconds + elapsed,
                 advance, _obstacles, Array.Empty<MovingPlatformTrajectory>(),
                 CollisionResponseMode.Slide, staticEventBudget, faultSession);
 
+            if (result.Crush is { } segmentCrush) return (default, default, false, null, [], [], false, segmentCrush);
             if (contacts.Count + result.Contacts.Count + supportDepartures > _maxContactEvents)
                 throw EventBudgetExceeded("Controller event limit exceeded.", contacts);
             foreach (CharacterControlContact contact in result.Contacts)
@@ -1231,9 +1314,10 @@ public sealed class CharacterMovementController
         // head-on vertical collision merely because X drifted a few ULPs.
         if (OpposingSurfaceCrushDetector.AtPenetratingSideEndpoint(_bounds, bounds,
                 _elapsedSeconds, _elapsedSeconds + duration, _obstacles, _movingPlatforms) is { } endpointCrush)
-            throw new CharacterCrushException(endpointCrush);
-        OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds,
-            _elapsedSeconds + duration, _obstacles, _movingPlatforms);
+            return (default, default, false, null, [], [], false, endpointCrush);
+        if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds,
+            _elapsedSeconds + duration, _obstacles, _movingPlatforms) is { } closingCrush2)
+                    return (default, default, false, null, [], [], false, closingCrush2);
         bounds = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(
             bounds, _elapsedSeconds + duration, _movingPlatforms, _obstacles);
 
@@ -1331,7 +1415,7 @@ public sealed class CharacterMovementController
             }
         }
         return (bounds, velocity, grounded, support,
-            contacts.ToArray(), assists.ToArray(), ledgeCatchUsed);
+            contacts.ToArray(), assists.ToArray(), ledgeCatchUsed, null);
     }
 
     /// <summary>
@@ -1404,7 +1488,7 @@ public sealed class CharacterMovementController
 
     private CharacterControlStepResult Snapshot(
         bool jumpStarted, double duration, CharacterControlContact[] contacts) =>
-        new(_bounds, _velocity, _grounded, _jumpMotor is not null,
+        new(_bounds, _velocity, _grounded, IsJumping,
             jumpStarted, _jumpsStarted, _elapsedSeconds, duration, contacts,
             LastStepAssists.ToArray());
 }

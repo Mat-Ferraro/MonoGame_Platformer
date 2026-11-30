@@ -23,6 +23,19 @@ public static class MovingPlatformRideEventScheduler
         IReadOnlyList<MovingPlatformTrajectory>? otherMovingPlatforms = null,
         int maxContactEvents = 8)
     {
+        var result = StepOutcome(platform, worldStartSeconds, durationSeconds, body, relativeHorizontalVelocity, relativeHorizontalAcceleration, staticColliders, otherMovingPlatforms, maxContactEvents);
+        if (result.Crush is { } crush) throw new CharacterCrushException(crush);
+        return result;
+    }
+
+    public static MovingPlatformRideEventResult StepOutcome(
+        MovingPlatformTrajectory platform, double worldStartSeconds,
+        double durationSeconds, Aabb body, double relativeHorizontalVelocity,
+        double relativeHorizontalAcceleration,
+        IReadOnlyList<StaticAabbCollider> staticColliders,
+        IReadOnlyList<MovingPlatformTrajectory>? otherMovingPlatforms = null,
+        int maxContactEvents = 8)
+    {
         ArgumentNullException.ThrowIfNull(platform);
         ArgumentNullException.ThrowIfNull(staticColliders);
         if (!body.IsValid) throw new ArgumentException("Invalid body bounds.", nameof(body));
@@ -100,9 +113,10 @@ public static class MovingPlatformRideEventScheduler
             first.BodyVelocityAtImpact, floorAtHit.Velocity);
         UnifiedCollisionHit[] constraints = manifold.Append(floorConstraint)
             .OrderBy(hit => hit.ColliderId).ToArray();
-        var resolved = SimultaneousContactResolver.Resolve(
+        var resolved = SimultaneousContactResolver.ResolveOutcome(
             first.BodyVelocityAtImpact, acceleration, constraints,
             CollisionResponseMode.Slide, eventTime, first.BodyBoundsAtImpact);
+                if (resolved.Crush is { } contactCrush) return new MovingPlatformRideEventResult(body, worldVelocity, 0, true, null) { Crush = contactCrush };
 
         // Continuous collision uses the same support trajectory but may round
         // the world-space Y coordinate one or two ULPs from the support plane.

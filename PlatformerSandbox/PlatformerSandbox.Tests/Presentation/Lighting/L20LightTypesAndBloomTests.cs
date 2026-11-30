@@ -77,7 +77,7 @@ public sealed class L20LightTypesAndBloomTests
         Assert.Single(scene.Lights.Where(l => l.Tag == "TUBE" && l.Shape == LightShape.Tube));
         Assert.True(scene.Occluders.Count >= 2);
         Assert.All(scene.Lights, light => light.Validate());
-        Assert.Contains(GameLevelMenuCatalog.Items,
+        Assert.DoesNotContain(GameLevelMenuCatalog.Items,
             item => item.Destination?.LevelId == GameLevelIds.LightTypesLab);
     }
 

@@ -436,7 +436,7 @@ public sealed partial class Game1
         if(_labControls.Expanded && (_labUiRefresh==0 || now-_labUiRefresh>System.Diagnostics.Stopwatch.Frequency/8))
         { BuildLabControls(); _labUiRefresh=now; }
         _labControls.CompactAction=PerfCaptureActive?CancelPerfCapture:null;
-        _labControls.Draw(_spriteBatch!,_pixel!,GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,IsSpatialLab?"ENGINE SCALABILITY LAB":IsQualityLab?"LIGHTING QUALITY LAB":"ENGINE PERFORMANCE LAB",PerfCaptureActive||_phase21BenchmarkStatus.StartsWith("SAVED:",StringComparison.Ordinal)?_phase21BenchmarkStatus:IsSpatialLab||_perfOverlay?LiveLabStatus:"GRAPHICS "+CurrentLabGraphicsPreset);
+        _labControls.Draw(_spriteBatch!,_pixel!,GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,IsSurfaceLab?"PB02 SURFACE INTERACTION LAB":IsRotationLab?"PB02 ROTATION LAB":IsSpatialLab?"ENGINE SCALABILITY LAB":IsQualityLab?"LIGHTING QUALITY LAB":"ENGINE PERFORMANCE LAB",PerfCaptureActive||_phase21BenchmarkStatus.StartsWith("SAVED:",StringComparison.Ordinal)?_phase21BenchmarkStatus:IsSpatialLab||_perfOverlay?LiveLabStatus:"GRAPHICS "+CurrentLabGraphicsPreset);
     }
     private void BeginGraphicsDraft()
     {

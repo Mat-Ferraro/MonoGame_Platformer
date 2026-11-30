@@ -12,6 +12,7 @@ public sealed record MovingPlatformRideEventResult(
     Aabb Bounds, Vector2D WorldVelocity, double AdvancedSeconds,
     bool IsSupported, CharacterControlContact? StaticContact)
 {
+    public CharacterCrushEvent? Crush { get; internal init; }
     /// <summary>All external contacts, in stable collider-ID order. The existing support is implicit.</summary>
     public IReadOnlyList<CharacterControlContact> Contacts { get; init; } =
         Array.Empty<CharacterControlContact>();

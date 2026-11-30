@@ -18,6 +18,8 @@ public static class GameLevelIds
     public const string Phase21LightingLab = "PHASE21_LIGHTING_LAB";
     public const string LightingPerformanceLab = "LIGHTING_PERFORMANCE_LAB";
     public const string EngineScalabilityLab = "ENGINE_SCALABILITY_LAB";
+    public const string RotationLab = "ROTATION_LAB";
+    public const string SurfaceInteractionLab = "SURFACE_INTERACTION_LAB";
     public const string PhysicsInteractionLab = "PHYSICS_INTERACTION_LAB";
     public const string EngineIntegrationLab = "ENGINE_INTEGRATION_LAB";
     public const string LightingQualityLab = "LIGHTING_QUALITY_LAB";
@@ -31,12 +33,16 @@ public static class GameLevelIds
     public const string LdtkConnectedB = "CAVERN_B";
     public const string DefaultEntrance = "START";
 
+    /// <summary>Physics validation requires a fresh world, not just a relocated player.</summary>
+    public static bool ResetRestartsLevel(string? levelId) => levelId is
+        PhysicsInteractionLab or RotationLab or SurfaceInteractionLab or EngineIntegrationLab;
+
     // Single source of truth for the standalone playable fixtures. Routes have
     // their own validated entrance catalog and are intentionally excluded.
     public static bool IsStandalonePlayableLevel(string levelId) => levelId is
         (MovementGym or SharedWorld or AuthoredWorld or MotionLab or LdtkTest or
          LdtkParallaxDemo or LdtkSceneryDemo or LdtkTerrainDemo or
-         LdtkConnectedA or LdtkConnectedB or LightingBasics or LightingIntegrationTest or MaterialShowcaseTest or LightTypesLab or EmissiveLightingLab or Phase21LightingLab or LightingPerformanceLab or LightingQualityLab or EngineScalabilityLab or PhysicsInteractionLab or EngineIntegrationLab);
+         LdtkConnectedA or LdtkConnectedB or LightingBasics or LightingIntegrationTest or MaterialShowcaseTest or LightTypesLab or EmissiveLightingLab or Phase21LightingLab or LightingPerformanceLab or LightingQualityLab or EngineScalabilityLab or PhysicsInteractionLab or RotationLab or SurfaceInteractionLab or EngineIntegrationLab);
 }
 
 public sealed record SceneDestination

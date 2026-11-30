@@ -47,6 +47,19 @@ public sealed class Milestone26CrushOutcomeTests
     }
 
     [Fact]
+    public void NonThrowingOutcomeLeavesRiderAtCommittedState()
+    {
+        var lift = new MovingPlatformTrajectory(7, Box(-1, 0, 2, .25), new Vector2D(0, 2), 1);
+        var ceiling = new StaticAabbCollider(3, Box(-2, 2.15, 3, 2.45));
+        Aabb initial = Box(0, .25, .8, 1.85);
+        var motor = Motor(initial, [ceiling], lift);
+        var result = motor.StepOutcome(.3, HorizontalDirection.Neutral, false);
+        Assert.NotNull(result.Crush);Assert.Equal(CharacterCrushAxis.Vertical,result.Crush!.Axis);
+        Assert.Equal(initial,motor.Bounds);Assert.Equal(0.0,motor.ElapsedSeconds);
+        Assert.Equal(initial,result.Bounds);Assert.Equal(0.0,result.DurationSeconds);
+    }
+
+    [Fact]
     public void DownwardPlatformAgainstStaticFloorIsClassifiedInsteadOfPenetrating()
     {
         var overhead = new MovingPlatformTrajectory(7,

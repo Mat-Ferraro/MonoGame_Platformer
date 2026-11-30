@@ -15,7 +15,9 @@ namespace PlatformerSandbox;
 public sealed partial class Game1
 {
     private bool IsPhysicsLab=>_ldtkLevel?.World.LevelId==GameLevelIds.PhysicsInteractionLab;
-    private bool IsSpatialLab=>_ldtkLevel?.World.LevelId==GameLevelIds.EngineScalabilityLab || IsPhysicsLab;
+    private bool IsRotationLab=>_ldtkLevel?.World.LevelId==GameLevelIds.RotationLab;
+    private bool IsSurfaceLab=>_ldtkLevel?.World.LevelId==GameLevelIds.SurfaceInteractionLab;
+    private bool IsSpatialLab=>_ldtkLevel?.World.LevelId==GameLevelIds.EngineScalabilityLab || IsPhysicsLab || IsRotationLab || IsSurfaceLab;
     private bool _spatialGrid=true,_spatialQuery=true;
     private int _spatialRadius=4,_spatialCameraAxes;
     private int _spatialMatches;
@@ -23,6 +25,8 @@ public sealed partial class Game1
     private void BuildSpatialControls(InteractiveControlPanel ui)
     {
         ui.CompactAction=null;
+        if(IsSurfaceLab) { BuildSurfaceControls(ui); BuildRotationControls(ui); return; }
+        if(IsRotationLab) { BuildRotationControls(ui); return; }
         if(IsPhysicsLab) BuildBodyFoundationControls(ui);
         ui.Add("ENABLE ALL SPATIAL OPTIMIZATIONS","INDEXED",()=>{SpatialQueryPolicy.ResetLab();SpatialQueryPolicy.LabMode=SpatialQueryMode.Indexed;},SpatialQueryPolicy.Current==SpatialQueryMode.Indexed);
         ui.Add("REFERENCE MODE","LINEAR",()=>SpatialQueryPolicy.LabMode=SpatialQueryMode.Reference,SpatialQueryPolicy.Current==SpatialQueryMode.Reference);

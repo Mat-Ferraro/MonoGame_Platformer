@@ -73,7 +73,7 @@ public sealed class GameLevelSelectionTests
         using var flow = new GameFlowController(new TestFactory());
         flow.Execute(GameUiCommand.OpenLevelSelect);
         string[] required = [GameLevelIds.LdtkConnectedA, GameLevelIds.LightingPerformanceLab, GameLevelIds.LightingQualityLab,
-            GameLevelIds.EngineScalabilityLab, GameLevelIds.PhysicsInteractionLab, GameLevelIds.EngineIntegrationLab, GameLevelIds.MovementGym, GameLevelIds.MaterialShowcaseTest, GameLevelIds.LightTypesLab];
+            GameLevelIds.EngineScalabilityLab, GameLevelIds.PhysicsInteractionLab, GameLevelIds.RotationLab, GameLevelIds.SurfaceInteractionLab, GameLevelIds.EngineIntegrationLab, GameLevelIds.MovementGym];
         Assert.Equal(required, flow.MenuItems.Where(x=>x.Destination is not null).Select(x=>x.Destination!.LevelId));
         Assert.Equal(GameUiCommand.Back, flow.MenuItems[^1].Command);
         Assert.DoesNotContain(flow.MenuItems, x=>GameLevelMenuCatalog.IsLegacy(x));
@@ -109,6 +109,25 @@ public sealed class GameLevelSelectionTests
         }
         Assert.True(GameLevelIds.IsStandalonePlayableLevel(GameLevelIds.LdtkTerrainDemo));
         Assert.False(GameLevelIds.IsStandalonePlayableLevel("NON_EXISTENT"));
+    }
+
+    [Theory]
+    [InlineData(GameLevelIds.PhysicsInteractionLab)]
+    [InlineData(GameLevelIds.RotationLab)]
+    [InlineData(GameLevelIds.SurfaceInteractionLab)]
+    [InlineData(GameLevelIds.EngineIntegrationLab)]
+    public void PhysicsLabResetUsesTransactionalRestartOfSameDestination(string level)
+    {
+        using var flow = new GameFlowController(new TestFactory());
+        Assert.True(GameLevelIds.ResetRestartsLevel(level));
+        Assert.Equal(SceneQueueResult.Queued, flow.RequestPlay(level));
+        Assert.True(flow.CommitPending());
+        var before = flow.Scenes.ActiveDestination;
+        Assert.Equal(SceneQueueResult.Queued, flow.RequestRestart());
+        Assert.True(flow.IsGameplaySuspended);
+        Assert.True(flow.CommitPending());
+        Assert.Equal(before, flow.Scenes.ActiveDestination);
+        Assert.Equal(2L, flow.Scenes.CommitCount);
     }
 
     [Fact]

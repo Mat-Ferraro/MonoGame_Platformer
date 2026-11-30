@@ -15,6 +15,7 @@ public sealed record ParticleGameplayBindings
     public string Landed { get; init; } = "";
     public string WallHit { get; init; } = "";
     public string PulseActivated { get; init; } = "";
+    public string PlayerDied { get; init; } = "";
     public string PlayerRespawned { get; init; } = "";
     public string SceneAmbient { get; init; } = "";
     public string UiConfirm { get; init; } = "";
@@ -47,6 +48,7 @@ public sealed record ParticleGameplayBindings
         Check(Landed, nameof(Landed), ParticleCoordinateSpace.World);
         Check(WallHit, nameof(WallHit), ParticleCoordinateSpace.World);
         Check(PulseActivated, nameof(PulseActivated), ParticleCoordinateSpace.World);
+        Check(PlayerDied, nameof(PlayerDied), ParticleCoordinateSpace.World);
         Check(PlayerRespawned, nameof(PlayerRespawned), ParticleCoordinateSpace.World);
         Check(SceneAmbient, nameof(SceneAmbient), ParticleCoordinateSpace.World);
         Check(UiConfirm, nameof(UiConfirm), ParticleCoordinateSpace.Screen);

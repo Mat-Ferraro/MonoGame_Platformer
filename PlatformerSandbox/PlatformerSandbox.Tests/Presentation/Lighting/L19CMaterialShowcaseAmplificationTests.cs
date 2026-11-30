@@ -25,7 +25,7 @@ public sealed class L19CMaterialShowcaseAmplificationTests
     [Fact]
     public void MaterialShowcaseKeepsLegacyLightingIntegrationHidden()
     {
-        Assert.Contains(GameLevelMenuCatalog.Items,
+        Assert.DoesNotContain(GameLevelMenuCatalog.Items,
             item => item.Destination?.LevelId == GameLevelIds.MaterialShowcaseTest);
         Assert.DoesNotContain(GameLevelMenuCatalog.Items,
             item => item.Destination?.LevelId == GameLevelIds.LightingIntegrationTest);

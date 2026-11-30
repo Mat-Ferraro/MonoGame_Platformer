@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
+using System.Runtime.ExceptionServices;
 using PlatformerSandbox.Diagnostics;
 using Xunit;
 
@@ -42,7 +43,17 @@ public sealed class D01PlaytesterAndWatchdogTests
         {
             File.WriteAllText(Path.Combine(folder, "run_dead.running"),
                 JsonSerializer.Serialize(new { ProcessId = int.MaxValue, ProcessStartUtcTicks = 0L }));
-            using var tracker = new DiagnosticRunTracker(folder);
+            int missingPidExceptions=0, thread=Environment.CurrentManagedThreadId;
+            EventHandler<FirstChanceExceptionEventArgs> handler=(_,e)=>
+            {
+                if(Environment.CurrentManagedThreadId==thread&&e.Exception is ArgumentException)missingPidExceptions++;
+            };
+            DiagnosticRunTracker tracker;
+            AppDomain.CurrentDomain.FirstChanceException+=handler;
+            try { tracker=new DiagnosticRunTracker(folder); }
+            finally { AppDomain.CurrentDomain.FirstChanceException-=handler; }
+            using var ownedTracker=tracker;
+            Assert.Equal(0,missingPidExceptions);
             Assert.True(tracker.HadPreviousUncleanExit);
             Assert.Equal(1, tracker.PreviousUncleanExitCount);
             Assert.False(Directory.GetFiles(folder, "run_*.running")

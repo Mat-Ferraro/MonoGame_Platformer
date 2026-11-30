@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using PlatformerSandbox.Foundation.Geometry;
 using PlatformerSandbox.Foundation.Spatial;
 using PlatformerSandbox.Gameplay.World;
@@ -69,6 +70,14 @@ public sealed class WorldCrushRespawnTests
         WorldSession control = Create(horizontal, sensitivity: sensitivity);
         control.RespawnPlayer(2, Safe);
         WorldStepResult? outcome = null;
+        int firstChanceCrushes=0, thread=Environment.CurrentManagedThreadId;
+        EventHandler<FirstChanceExceptionEventArgs> handler=(_,e)=>
+        {
+            if(Environment.CurrentManagedThreadId==thread&&e.Exception is CharacterCrushException)firstChanceCrushes++;
+        };
+        AppDomain.CurrentDomain.FirstChanceException+=handler;
+        try
+        {
         for (int i = 0; i < 30; i++)
         {
             var step = world.Step(Commands);
@@ -81,6 +90,9 @@ public sealed class WorldCrushRespawnTests
                 break;
             }
         }
+        }
+        finally { AppDomain.CurrentDomain.FirstChanceException-=handler; }
+        Assert.Equal(0,firstChanceCrushes);
         Assert.NotNull(outcome);
         var result = outcome!;
         var crushed = Assert.Single(result.Events.Where(e => e.Kind == WorldGameplayEventKind.PlayerCrushed));
@@ -164,6 +176,31 @@ public sealed class WorldCrushRespawnTests
         Assert.Equal(mode==WorldRespawnMode.None,world.GetPlayer(2).IsDead);
         if(mode!=WorldRespawnMode.None)
         {Assert.Equal(Safe,world.GetPlayer(2).Bounds);Assert.Equal(1,world.GetPlayer(2).Life.RespawnsUsed);Assert.Contains(third.Events,e=>e.PlayerId==2&&e.Kind==WorldGameplayEventKind.PlayerRespawned);}
+    }
+
+    [Fact]
+    public void CrushDeathWaitsSixtyCommittedTicksBeforeRespawn()
+    {
+        var world=Create();
+        world.ConfigureCrushLifecycle(WorldCrushPolicy.Death,new WorldRespawnSettings{Mode=WorldRespawnMode.Delayed,DelayTicks=60});
+        WorldStepResult? death=null;
+        for(int i=0;i<30&&death is null;i++)
+        {
+            var step=world.Step([]);
+            if(step.Events.Any(e=>e.Kind==WorldGameplayEventKind.PlayerDied&&e.PlayerId==2))death=step;
+        }
+        Assert.NotNull(death);Assert.True(world.GetPlayer(2).IsDead);
+        Assert.Single(death!.Events.Where(e=>e.Kind==WorldGameplayEventKind.PlayerCrushed&&e.PlayerId==2));
+        for(int i=1;i<60;i++)
+        {
+            var step=world.Step([new(2,HorizontalDirection.Right,true)]);
+            Assert.True(world.GetPlayer(2).IsDead);
+            Assert.DoesNotContain(step.Events,e=>e.PlayerId==2&&(e.Kind==WorldGameplayEventKind.PlayerRespawned||e.Kind==WorldGameplayEventKind.JumpStarted||e.Kind==WorldGameplayEventKind.PlayerDied));
+        }
+        var revived=world.Step([]);
+        Assert.Equal(death.WorldTick+60,revived.WorldTick);Assert.False(world.GetPlayer(2).IsDead);
+        Assert.Equal(Safe,world.GetPlayer(2).Bounds);
+        Assert.Single(revived.Events.Where(e=>e.PlayerId==2&&e.Kind==WorldGameplayEventKind.PlayerRespawned));
     }
 
     [Fact]

@@ -105,7 +105,7 @@ public sealed class LdtkConnectedWorldCatalog
                         imported.HeightPx, context);
                 }
             }
-            WorldDefinition world = new(levelId, imported.World.StaticColliders,
+            WorldDefinition world = new(levelId, imported.World.StaticColliders.Concat(context.ShapedTerrain).ToArray(),
                 context.Platforms, context.Spawns, context.Triggers);
             var resolved = imported with { World = world };
             levels.Add(levelId, new LdtkConnectedLevel(resolved,

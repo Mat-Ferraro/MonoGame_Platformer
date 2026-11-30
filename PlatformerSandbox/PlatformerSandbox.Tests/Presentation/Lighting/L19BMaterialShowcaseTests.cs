@@ -23,15 +23,15 @@ public sealed class L19BMaterialShowcaseTests
     }
 
     [Fact]
-    public void MaterialShowcaseIsSelectableAndRetiredIntegrationStillPlayable()
+    public void MaterialShowcaseAndRetiredIntegrationRemainPlayableButHidden()
     {
         Assert.True(GameLevelIds.IsStandalonePlayableLevel(GameLevelIds.MaterialShowcaseTest));
-        Assert.Contains(GameLevelMenuCatalog.Items,
+        Assert.DoesNotContain(GameLevelMenuCatalog.Items,
             item => item.Destination?.LevelId == GameLevelIds.MaterialShowcaseTest);
         Assert.DoesNotContain(GameLevelMenuCatalog.Items,
             item => item.Destination?.LevelId == GameLevelIds.LightingIntegrationTest);
         Assert.True(GameLevelIds.IsStandalonePlayableLevel(GameLevelIds.LightingIntegrationTest));
-        Assert.Contains(GameLevelMenuCatalog.WithDiscoveredLevels(new[]
+        Assert.DoesNotContain(GameLevelMenuCatalog.WithDiscoveredLevels(new[]
         {
             GameLevelIds.LightingIntegrationTest,
             GameLevelIds.MaterialShowcaseTest

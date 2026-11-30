@@ -5,25 +5,36 @@ using PlatformerSandbox.Simulation.MovingPlatforms;
 namespace PlatformerSandbox.Simulation.Physics;
 
 [Flags]
-public enum BodyCollisionLayer : uint { None=0, Terrain=1, Platform=2, Character=4, Dynamic=8, All=15 }
+public enum BodyCollisionLayer : uint { None=0, Terrain=1, Platform=2, Character=4, Dynamic=8, All=15, AngularDynamic=16 }
 
 /// <summary>Symmetric category/mask test. A pair must consent on both sides.</summary>
 public readonly record struct BodyCollisionFilter(BodyCollisionLayer Category, BodyCollisionLayer Mask)
 {
-    public bool IsValid => (Category is BodyCollisionLayer.Terrain or BodyCollisionLayer.Platform or BodyCollisionLayer.Character or BodyCollisionLayer.Dynamic)
-        && (Mask & ~BodyCollisionLayer.All)==0;
+    public bool IsValid => (Category is BodyCollisionLayer.Terrain or BodyCollisionLayer.Platform or BodyCollisionLayer.Character or BodyCollisionLayer.Dynamic or BodyCollisionLayer.AngularDynamic)
+        && (Mask & ~(BodyCollisionLayer.All|BodyCollisionLayer.AngularDynamic))==0;
     public bool Allows(BodyCollisionFilter other) => IsValid && other.IsValid &&
         (Mask & other.Category)!=0 && (other.Mask & Category)!=0;
-    public static BodyCollisionFilter Terrain => new(BodyCollisionLayer.Terrain,BodyCollisionLayer.Dynamic);
+    public static BodyCollisionFilter Terrain => new(BodyCollisionLayer.Terrain,BodyCollisionLayer.Dynamic|BodyCollisionLayer.AngularDynamic);
     public static BodyCollisionFilter DynamicTerrain => new(BodyCollisionLayer.Dynamic,BodyCollisionLayer.Terrain);
     public static BodyCollisionFilter DynamicSolid => new(BodyCollisionLayer.Dynamic,BodyCollisionLayer.Terrain|BodyCollisionLayer.Dynamic);
     public static BodyCollisionFilter DynamicCharacterSolid => new(BodyCollisionLayer.Dynamic,BodyCollisionLayer.Terrain|BodyCollisionLayer.Dynamic|BodyCollisionLayer.Character);
-    public static BodyCollisionFilter Character => new(BodyCollisionLayer.Character,BodyCollisionLayer.Dynamic);
+    public static BodyCollisionFilter Character => new(BodyCollisionLayer.Character,BodyCollisionLayer.Dynamic|BodyCollisionLayer.AngularDynamic);
 }
 
 public enum RigidBodyCrushResponse { StopPlatform, Destroy }
 
-/// <summary>Classified incompatible prescribed motion, not a numerical fault.</summary>
+/// <summary>Expected, uncommitted obstruction outcome. The caller may change
+/// prescribed motion and retry from the same committed state.</summary>
+public sealed class PlatformCompression
+{
+    public PlatformCompression(int[] platforms,int[] bodies)
+    { PlatformIds=Array.AsReadOnly(platforms);BodyIds=Array.AsReadOnly(bodies); }
+    public IReadOnlyList<int> PlatformIds { get; }
+    public IReadOnlyList<int> BodyIds { get; }
+    internal PlatformPropCompressionException ToException()=>new(PlatformIds.ToArray(),BodyIds.ToArray());
+}
+/// <summary>Compatibility exception for explicit throwing Advance/Preview calls.
+/// Normal world scheduling uses the result-based APIs instead.</summary>
 public sealed class PlatformPropCompressionException : InvalidOperationException
 {
     public PlatformPropCompressionException(int[] platforms,int[] bodies):base($"Platform compression: platforms {string.Join(",",platforms)}; props {string.Join(",",bodies)}")
@@ -34,16 +45,29 @@ public sealed class PlatformPropCompressionException : InvalidOperationException
 public sealed record DynamicBodySettings
 {
     public RigidBodyCrushResponse CrushResponse { get; init; }=RigidBodyCrushResponse.StopPlatform;
+    /// <summary>AngularDynamic is an opt-in shared contact lane for rotating and rotation-locked bodies. Locked boxes can opt into character coupling; rotated shapes cannot yet.</summary>
+    public bool RotationEnabled { get; init; }
+    public bool ShapeCharacterCoupling { get; init; }
+    public bool AllowSleep { get; init; }
+    public RotatedShapeKind ShapeKind { get; init; }=RotatedShapeKind.Box;
+    public ConvexPolygon? Polygon { get; init; }
+    public double AngularDamping { get; init; }
     public double GravityScale { get; init; }=1;
     public double MaxSpeed { get; init; }=120;
     /// <summary>Minimum inward impact speed for restitution (world units/second).
     /// The solver also suppresses impacts at or below one tick of sustained inward acceleration.</summary>
     public double BounceThreshold { get; init; }=.5;
     public BodyCollisionFilter Filter { get; init; }=BodyCollisionFilter.DynamicTerrain;
+    public bool AngularContacts => Filter.Category==BodyCollisionLayer.AngularDynamic;
     internal void Validate()
     {
+        if (!double.IsFinite(AngularDamping)||AngularDamping<0||
+            !Enum.IsDefined(ShapeKind)||(ShapeKind==RotatedShapeKind.Polygon)!=(Polygon is not null)||
+            (AngularContacts ? (!RotationEnabled&&ShapeKind!=RotatedShapeKind.Box)||(Filter.Mask&~(BodyCollisionLayer.Terrain|BodyCollisionLayer.AngularDynamic|BodyCollisionLayer.Platform|(RotationEnabled&&!ShapeCharacterCoupling?BodyCollisionLayer.None:BodyCollisionLayer.Character)))!=0 :
+             (RotationEnabled&&Filter.Mask!=BodyCollisionLayer.None)||ShapeKind!=RotatedShapeKind.Box||(Filter.Mask&BodyCollisionLayer.AngularDynamic)!=0))
+            throw new ArgumentException("Invalid angular collision category, mask, shape or damping.");
         if (!double.IsFinite(GravityScale)||GravityScale<0||!double.IsFinite(MaxSpeed)||MaxSpeed<=0||
-            !double.IsFinite(BounceThreshold)||BounceThreshold<0||!Enum.IsDefined(CrushResponse)||!Filter.IsValid||Filter.Category!=BodyCollisionLayer.Dynamic)
+            !double.IsFinite(BounceThreshold)||BounceThreshold<0||!Enum.IsDefined(CrushResponse)||!Filter.IsValid||(Filter.Category!=BodyCollisionLayer.Dynamic&&!AngularContacts))
             throw new ArgumentException("Invalid dynamic settings.");
 
     }
@@ -53,7 +77,15 @@ public readonly record struct DynamicBodyState(PhysicalBodyDefinition Definition
     Aabb Bounds, Vector2D Velocity, Vector2D PendingForce, Vector2D PendingImpulse)
 {
     public PhysicalBodyId Id=>Definition.Id;
-    public PhysicalBodySnapshot Snapshot=>new(Id,Bounds,Velocity);
+    public AngularMotion Angular { get; init; }
+    public double RestSeconds { get; init; }
+    public bool Sleeping { get; init; }
+    // Bounds stores the unrotated dimensions and center; never use it as an angular collider.
+    public RotatedShape Shape => ShapeAt(Bounds.Center,Angular.Angle);
+    public RotatedShape ShapeAt(Vector2D center,double angle)=>Settings.ShapeKind switch {RotatedShapeKind.Circle=>RotatedShape.Circle(center,Definition.HalfExtents.X),RotatedShapeKind.Polygon=>RotatedShape.Polygon(center,Settings.Polygon!,angle),_=>RotatedShape.Box(center,Definition.HalfExtents,angle)};
+    public Aabb VisualBounds => Settings.RotationEnabled ? Shape.Bounds : Bounds;
+    public double Inertia(PhysicsMaterialCatalog materials) => Settings.ShapeKind switch {RotatedShapeKind.Circle=>AngularMotion.DiskInertia(Definition.ResolveMass(materials)!.Value,Definition.HalfExtents.X),RotatedShapeKind.Polygon=>AngularMotion.Finite(Definition.ResolveMass(materials)!.Value*Settings.Polygon!.UnitMassInertia),_=>AngularMotion.BoxInertia(Definition.ResolveMass(materials)!.Value,Definition.HalfExtents)};
+    public PhysicalBodySnapshot Snapshot=>new(Id,VisualBounds,Velocity,Angular.Angle,Angular.Velocity);
 }
 public readonly record struct DynamicStepMetrics(long Steps,long Sweeps,long Contacts);
 
@@ -71,12 +103,62 @@ public sealed class DynamicBodyWorld
     private static PhysicalBodyPair TerrainPair(int body,int terrain)=>new(DynamicId(body),new(PhysicalBodyKind.Static,terrain));
     // World-owned provider for validating edits against committed live characters.
     private readonly Func<IReadOnlyList<PhysicalBodySnapshot>>? _characters;
+    private readonly bool _allowShapeCharacterCoupling;
     public PhysicsMaterialCatalog Materials { get; private set; }
+    public bool UnifiedContactDomainEnabled { get; private set; }
+
+    private static DynamicBodySettings NormalizeUnifiedSettings(DynamicBodySettings settings)
+    {
+        // Free rotation demonstrations remain intentionally non-solid.
+        if (!settings.AngularContacts && settings.Filter.Mask == BodyCollisionLayer.None) return settings;
+        var mask=settings.Filter.Mask;
+        if ((mask & BodyCollisionLayer.Dynamic)!=0)
+            mask=(mask & ~BodyCollisionLayer.Dynamic)|BodyCollisionLayer.AngularDynamic;
+        return settings with { Filter=new(BodyCollisionLayer.AngularDynamic,mask) };
+    }
+
+    /// <summary>Experimental whole-world migration. Stage ALL changes before
+    /// committing; never enable a newly penetrating pair or migrate an active
+    /// rider. Keep authored character masks, exclusions, velocities and inputs.
+    /// Reload the level to restore the previous solver layout.</summary>
+    public bool TryEnableUnifiedContactDomain(out string reason)
+    {
+        reason="";
+        if(UnifiedContactDomainEnabled)return true;
+        var staged=new SortedDictionary<int,DynamicBodyState>();
+        var characters=_characters?.Invoke()??Array.Empty<PhysicalBodySnapshot>();
+        foreach(var body in _bodies.Values)
+        {
+            var settings=NormalizeUnifiedSettings(body.Settings);
+            settings.Validate();
+            if(settings!=body.Settings&&CharacterSolid(body))foreach(var c in characters)
+            {
+                var a=body.Bounds;var b=c.Bounds;
+                if(b.Right>=a.Left-.01&&b.Left<=a.Right+.01&&b.Top>=a.Bottom-.01&&b.Bottom<=a.Top+.01)
+                {reason=$"Move character away from body {body.Id.LocalId} before migration.";return false;}
+            }
+            staged.Add(body.Id.LocalId,body with {Settings=settings});
+        }
+        var bodies=staged.Values.ToArray();
+        for(int i=0;i<bodies.Length;i++)for(int j=i+1;j<bodies.Length;j++)
+            if(PairSolid(bodies[i],bodies[j])&&Penetrates(bodies[i],bodies[j]))
+            {reason=$"Bodies {bodies[i].Id.LocalId}/{bodies[j].Id.LocalId} overlap in the unified domain.";return false;}
+        _bodies=staged;UnifiedContactDomainEnabled=true;return true;
+    }
     private readonly Func<IReadOnlyList<MovingPlatformSample>>? _platforms;
+    public long AngularContacts { get; private set; }
+    public int LastAngularSubsteps { get; private set; }
+    public int SleepingBodies => _bodies.Values.Count(b=>b.Sleeping);
+    /// <summary>Contact-point samples between a locked and rotating body in the last committed solve.</summary>
+    public long LastMixedContactPoints { get; private set; }
+    /// <summary>Projection sweeps in the last committed angular solve, excluding discarded retries.</summary>
+    public long LastAngularProjectionPasses { get; private set; }
+    /// <summary>Committed legacy platform impacts plus angular manifold contact-point samples (not unique collision pairs).</summary>
     public long PlatformContacts { get; private set; }
     public long DestroyedByPlatform { get; private set; }
     public IReadOnlyList<int> LastPlatformDestroyedBodyIds { get; private set; }=Array.Empty<int>();
     public static bool PlatformSolid(DynamicBodyState body)=>(body.Settings.Filter.Mask&BodyCollisionLayer.Platform)!=0;
+    /// <summary>Committed legacy boundary impacts plus mixed-solver character contact-point samples.</summary>
     public long CharacterBoundaryImpacts { get; private set; }
     public long CharacterPushes { get; private set; }
     public static bool CharacterSolid(DynamicBodyState body)=>body.Settings.Filter.Allows(BodyCollisionFilter.Character);
@@ -91,8 +173,9 @@ public sealed class DynamicBodyWorld
     public double TotalStepMilliseconds { get; private set; }
     public IReadOnlyList<DynamicBodyState> Bodies=>Array.AsReadOnly(_bodies.Values.ToArray());
     public DynamicBodyWorld(IReadOnlyList<StaticAabbCollider> terrain,PhysicsMaterialCatalog materials,
-        IReadOnlyDictionary<int,string>? terrainMaterials=null, Func<IReadOnlyList<PhysicalBodySnapshot>>? characters=null, Func<IReadOnlyList<MovingPlatformSample>>? platforms=null)
+        IReadOnlyDictionary<int,string>? terrainMaterials=null, Func<IReadOnlyList<PhysicalBodySnapshot>>? characters=null, Func<IReadOnlyList<MovingPlatformSample>>? platforms=null,bool allowShapeCharacterCoupling=false)
     {
+        _allowShapeCharacterCoupling=allowShapeCharacterCoupling;
         ArgumentNullException.ThrowIfNull(terrain); ArgumentNullException.ThrowIfNull(materials);
         _characters=characters; _platforms=platforms; _terrain=SpatialColliderSet.Wrap(terrain); _byId=_terrain.ToDictionary(c=>c.Id); Materials=materials;
         _terrainMaterials=terrainMaterials?.ToDictionary(p=>p.Key,p=>p.Value)??new();
@@ -111,39 +194,105 @@ public sealed class DynamicBodyWorld
     private string Surface(int id)=>_terrainMaterials.TryGetValue(id,out var material)?material:"Default";
     private bool Solid(DynamicBodyState body,StaticAabbCollider c)=>body.Settings.Filter.Allows(BodyCollisionFilter.Terrain)&&!_ignored.Contains(TerrainPair(body.Id.LocalId,c.Id));
     private bool PairSolid(DynamicBodyState a,DynamicBodyState b)=>a.Settings.Filter.Allows(b.Settings.Filter)&&!_ignored.Contains(new(a.Id,b.Id));
+    private static bool Penetrates(DynamicBodyState a, Aabb b) => a.Settings.AngularContacts ? RotatedCollision.Query(a.Shape,RotatedShape.FromAabb(b)).Separation < -AngularContactSolver.PenetrationTolerance : AabbCollisionDetector.Overlaps(a.Bounds,b);
+    private static bool Penetrates(DynamicBodyState a, DynamicBodyState b) => a.Settings.AngularContacts||b.Settings.AngularContacts ? RotatedCollision.Query(a.Shape,b.Shape).Separation < -AngularContactSolver.PenetrationTolerance : AabbCollisionDetector.Overlaps(a.Bounds,b.Bounds);
+    private static bool Penetrates(DynamicBodyState a,StaticAabbCollider c)=>c.CollisionShape is { } shape?RotatedCollision.Query(a.Shape,shape).Separation < -AngularContactSolver.PenetrationTolerance:Penetrates(a,c.Bounds);
+    private static bool Penetrates(DynamicBodyState a,MovingPlatformSample c)=>c.CollisionShape is { } shape?RotatedCollision.Query(a.Shape,shape).Separation < -AngularContactSolver.PenetrationTolerance:Penetrates(a,c.Bounds);
+    private static bool CharacterPenetrates(DynamicBodyState state,Aabb bounds)=>state.Settings.RotationEnabled?RotatedCollision.Query(state.Shape,RotatedShape.FromAabb(bounds)).Separation < -1e-7:AabbCollisionDetector.Overlaps(state.Bounds,bounds);
     private void ValidateState(DynamicBodyState state)
     {
-        state.Settings.Validate(); _=state.Definition.ResolveMass(Materials);
-        if(PlatformSolid(state)&&_platforms is not null&&_platforms().Any(c=>AabbCollisionDetector.Overlaps(state.Bounds,c.Bounds)))
+        state.Settings.Validate(); _=state.Definition.ResolveMass(Materials)!.Value;
+        if(state.Settings.ShapeCharacterCoupling&&!_allowShapeCharacterCoupling)throw new ArgumentException("Shape character coupling requires a surface-aware world.");
+        if(_allowShapeCharacterCoupling&&CharacterSolid(state)&&!state.Settings.AngularContacts)throw new ArgumentException("Surface-aware character bodies require the shared solver.");
+        if(!state.Settings.AngularContacts&&((state.Settings.Filter.Mask&BodyCollisionLayer.Terrain)!=0&&_terrain.Any(c=>c.IsShapeOnly)||PlatformSolid(state)&&(_platforms?.Invoke().Any(c=>c.CollisionShape is not null)??false)))
+            throw new ArgumentException("Solid bodies on shaped surfaces require the shared contact solver.");
+        if(state.Settings.RotationEnabled)
+        {
+            if(state.Settings.ShapeKind==RotatedShapeKind.Circle&&(state.Definition.HalfExtents.X!=state.Definition.HalfExtents.Y||state.Definition.MassOverride is null)) throw new ArgumentException("Circles require equal radii and explicit mass.");
+            if(state.Settings.ShapeKind==RotatedShapeKind.Polygon&&(state.Settings.Polygon!.HalfExtents!=state.Definition.HalfExtents||state.Definition.MassOverride is null))throw new ArgumentException("Polygon requires hull extents and explicit mass.");
+            _=state.Inertia(Materials);
+            _=state.VisualBounds;
+        }
+        if(PlatformSolid(state)&&_platforms is not null&&_platforms().Any(c=>Penetrates(state,c)))
             throw new ArgumentException("Dynamic body overlaps a moving platform.");
-        if(CharacterSolid(state)&&_characters is not null&&_characters().Any(c=>AabbCollisionDetector.Overlaps(state.Bounds,c.Bounds)))
+        if(CharacterSolid(state)&&_characters is not null&&_characters().Any(c=>CharacterPenetrates(state,c.Bounds)))
             throw new ArgumentException("Dynamic body overlaps a live character.");
-        if(_terrain.Any(c=>Solid(state,c)&&AabbCollisionDetector.Overlaps(state.Bounds,c.Bounds)))
+        if(_terrain.Any(c=>Solid(state,c)&&Penetrates(state,c)))
             throw new ArgumentException("Dynamic body overlaps solid terrain.");
-        if(_bodies.Values.Any(b=>b.Id!=state.Id&&PairSolid(state,b)&&AabbCollisionDetector.Overlaps(state.Bounds,b.Bounds)))
+        if(_bodies.Values.Any(b=>b.Id!=state.Id&&PairSolid(state,b)&&Penetrates(state,b)))
             throw new ArgumentException("Dynamic body overlaps another solid body.");
     }
-    public void Add(PhysicalBodyDefinition definition,DynamicBodySettings settings,Vector2D center,Vector2D velocity=default)
+    public void Add(PhysicalBodyDefinition definition,DynamicBodySettings settings,Vector2D center,Vector2D velocity=default,double angle=0,double angularVelocity=0)
     {
         ArgumentNullException.ThrowIfNull(definition);ArgumentNullException.ThrowIfNull(settings);
         if(definition.Id.Kind!=PhysicalBodyKind.Dynamic||_bodies.ContainsKey(definition.Id.LocalId)) throw new ArgumentException("Invalid/duplicate dynamic ID.");
+        if(UnifiedContactDomainEnabled)settings=NormalizeUnifiedSettings(settings);
         var state=new DynamicBodyState(definition,settings,Aabb.FromCenterAndHalfExtents(center,definition.HalfExtents),velocity,default,default);
+        if(!settings.RotationEnabled&&(angle!=0||angularVelocity!=0)) throw new ArgumentException("Angular motion is locked.");
+        state=state with {Angular=new(AngularMotion.Normalize(angle),AngularMotion.Finite(angularVelocity),0,0)};
         ValidateState(state); _bodies.Add(definition.Id.LocalId,state);
     }
     public void Remove(int id) { _bodies.Remove(id);_ignored.Remove(DynamicId(id)); }
     public void Clear() { _bodies.Clear();_ignored.Clear(); }
     public DynamicBodyState Get(int id)=>_bodies[id];
-    public void ApplyForce(int id,Vector2D force) { var s=Get(id);_bodies[id]=s with {PendingForce=s.PendingForce+force}; }
-    public void ApplyImpulse(int id,Vector2D impulse) { var s=Get(id);_bodies[id]=s with {PendingImpulse=s.PendingImpulse+impulse}; }
+    public void ApplyForce(int id,Vector2D force) { var s=Get(id);_bodies[id]=s with {PendingForce=s.PendingForce+force,Sleeping=false,RestSeconds=0}; }
+    public void ApplyImpulse(int id,Vector2D impulse) { var s=Get(id);_bodies[id]=s with {PendingImpulse=s.PendingImpulse+impulse,Sleeping=false,RestSeconds=0}; }
+    public double MomentOfInertia(int id)
+    {
+        var s=Get(id);return s.Inertia(Materials);
+    }
+    private DynamicBodyState RequireRotation(int id)
+    {
+        var s=Get(id);if(!s.Settings.RotationEnabled)throw new InvalidOperationException("Angular motion is locked.");return s;
+    }
+    public void ApplyTorque(int id,double torque)
+    {
+        var s=RequireRotation(id);_bodies[id]=s with {Angular=s.Angular with {PendingTorque=AngularMotion.Finite(s.Angular.PendingTorque+torque)},Sleeping=false,RestSeconds=0};
+    }
+    public void ApplyAngularImpulse(int id,double impulse)
+    {
+        var s=RequireRotation(id);_bodies[id]=s with {Angular=s.Angular with {PendingImpulse=AngularMotion.Finite(s.Angular.PendingImpulse+impulse)},Sleeping=false,RestSeconds=0};
+    }
+    /// <summary>World-axis offset from the committed center of mass, not an absolute position.</summary>
+    public void ApplyImpulseAtOffset(int id,Vector2D impulse,Vector2D offset)
+    {
+        var s=RequireRotation(id);double spin=AngularMotion.Cross(offset,impulse);
+        _bodies[id]=s with {PendingImpulse=s.PendingImpulse+impulse,Angular=s.Angular with {PendingImpulse=AngularMotion.Finite(s.Angular.PendingImpulse+spin)},Sleeping=false,RestSeconds=0};
+    }
+    public void ApplyForceAtOffset(int id,Vector2D force,Vector2D offset)
+    {
+        var s=RequireRotation(id);double torque=AngularMotion.Cross(offset,force);
+        _bodies[id]=s with {PendingForce=s.PendingForce+force,Angular=s.Angular with {PendingTorque=AngularMotion.Finite(s.Angular.PendingTorque+torque)},Sleeping=false,RestSeconds=0};
+    }
+    /// <summary>Bounded controller push, queued for the next successful rigid-body step.</summary>
+    public void QueueSurfaceCharacterPush(int id,Vector2D force,Vector2D point)
+    {
+        var s=Get(id);if(!CharacterSolid(s))return;
+        if(s.Settings.RotationEnabled)ApplyForceAtOffset(id,force,point-s.Shape.Center);else ApplyForce(id,force);
+        CharacterPushes=checked(CharacterPushes+1);
+    }
+    private DynamicBodyState AdvanceAngular(DynamicBodyState state,double dt)
+    {
+        if(!state.Settings.RotationEnabled)return state;
+        double inertia=state.Inertia(Materials);
+        var next=state with {Angular=state.Angular.Advance(inertia,state.Settings.AngularDamping,dt)};
+        _=next.VisualBounds;return next;
+    }
     public void Configure(int id,string material,double? mass,DynamicBodySettings settings)
     {
-        var s=Get(id);var next=s with {Definition=new PhysicalBodyDefinition(s.Id,s.Definition.HalfExtents,material,mass),Settings=settings};
+        if(UnifiedContactDomainEnabled)settings=NormalizeUnifiedSettings(settings);
+        var s=Get(id);var next=s with {Definition=new PhysicalBodyDefinition(s.Id,s.Definition.HalfExtents,material,mass),Settings=settings,Sleeping=false,RestSeconds=0};
+        if(!settings.RotationEnabled)next=next with {Angular=default};
         ValidateState(next);_bodies[id]=next;
     }
     public void ReloadMaterials(PhysicsMaterialCatalog materials)
     {
         ArgumentNullException.ThrowIfNull(materials);
-        foreach(var s in _bodies.Values) _=s.Definition.ResolveMass(materials);
+        foreach(var s in _bodies.Values)
+        {
+            _=s.Definition.ResolveMass(materials)!.Value;
+            if(s.Settings.RotationEnabled)_=s.Inertia(materials);
+        }
         foreach(string id in _terrainMaterials.Values) materials.Require(id);
         Materials=materials;
     }
@@ -152,13 +301,13 @@ public sealed class DynamicBodyWorld
     {
         var s=Get(body);var c=_byId[terrain];
         if(excluded) _ignored.Set(TerrainPair(body,terrain),true);
-        else { if(s.Settings.Filter.Allows(BodyCollisionFilter.Terrain)&&AabbCollisionDetector.Overlaps(s.Bounds,c.Bounds)) throw new InvalidOperationException("Cannot restore a penetrating pair."); _ignored.Set(TerrainPair(body,terrain),false); }
+        else { if(s.Settings.Filter.Allows(BodyCollisionFilter.Terrain)&&Penetrates(s,c)) throw new InvalidOperationException("Cannot restore a penetrating pair."); _ignored.Set(TerrainPair(body,terrain),false); }
     }
     public bool IsBodyPairExcluded(int a,int b)=>_ignored.Contains(new(DynamicId(a),DynamicId(b)));
     public void SetBodyPairExcluded(int a,int b,bool excluded)
     {
         var first=Get(a);var second=Get(b);var pair=new PhysicalBodyPair(first.Id,second.Id);
-        if(!excluded&&first.Settings.Filter.Allows(second.Settings.Filter)&&AabbCollisionDetector.Overlaps(first.Bounds,second.Bounds))
+        if(!excluded&&first.Settings.Filter.Allows(second.Settings.Filter)&&Penetrates(first,second))
             throw new InvalidOperationException("Cannot restore a penetrating dynamic pair.");
         _ignored.Set(pair,excluded);
     }
@@ -170,20 +319,51 @@ public sealed class DynamicBodyWorld
     public void Advance(double dt,double gravity,IReadOnlyList<PhysicalBodySnapshot> characters,
         IReadOnlyDictionary<int,Vector2D>? pushes, IReadOnlyList<MovingPlatformTrajectory>? platforms=null,double startTime=0,
         IReadOnlySet<PhysicalBodyPair>? riderPairs=null,IReadOnlyDictionary<int,Aabb>? expectedSupports=null)
-        =>AdvanceCore(dt,gravity,characters,pushes,platforms,startTime,riderPairs,expectedSupports,null);
+        {
+        if(TryAdvance(dt,gravity,characters,pushes,platforms,startTime,riderPairs,expectedSupports) is { } blocked)
+            throw blocked.ToException();
+    }
+
+    /// <summary>Null means committed; a compression result means no state or inputs committed.</summary>
+    public PlatformCompression? TryAdvance(double dt,double gravity,IReadOnlyList<PhysicalBodySnapshot> characters,
+        IReadOnlyDictionary<int,Vector2D>? pushes, IReadOnlyList<MovingPlatformTrajectory>? platforms=null,double startTime=0,
+        IReadOnlySet<PhysicalBodyPair>? riderPairs=null,IReadOnlyDictionary<int,Aabb>? expectedSupports=null,
+        IReadOnlyDictionary<int,RotatedShape>? expectedShapes=null)
+        =>AdvanceCore(dt,gravity,characters,pushes,platforms,startTime,riderPairs,expectedSupports,null,expectedShapes:expectedShapes);
 
     public Dictionary<int,List<(double Time,Aabb Bounds)>> PreviewSupportMotion(double dt,double gravity,
         IReadOnlyList<PhysicalBodySnapshot> characters,IReadOnlyList<MovingPlatformTrajectory> platforms,double startTime,
         IReadOnlySet<PhysicalBodyPair> riderPairs,IEnumerable<int> supportIds)
     {
-        var trace=supportIds.Distinct().ToDictionary(id=>id,id=>new List<(double Time,Aabb Bounds)>());
-        AdvanceCore(dt,gravity,characters,null,platforms,startTime,riderPairs,null,trace);
+        if(TryPreviewSupportMotion(dt,gravity,characters,platforms,startTime,riderPairs,supportIds,out var trace) is { } blocked)
+            throw blocked.ToException();
         return trace;
     }
-    private void AdvanceCore(double dt,double gravity,IReadOnlyList<PhysicalBodySnapshot> characters,
+    /// <summary>Preview without consuming state. A blocked preview returns no partial trace.</summary>
+    public PlatformCompression? TryPreviewSupportMotion(double dt,double gravity,
+        IReadOnlyList<PhysicalBodySnapshot> characters,IReadOnlyList<MovingPlatformTrajectory> platforms,double startTime,
+        IReadOnlySet<PhysicalBodyPair> riderPairs,IEnumerable<int> supportIds,
+        out Dictionary<int,List<(double Time,Aabb Bounds)>> trace)
+    {
+        trace=supportIds.Distinct().ToDictionary(id=>id,id=>new List<(double Time,Aabb Bounds)>());
+        var blocked=AdvanceCore(dt,gravity,characters,null,platforms,startTime,riderPairs,null,trace);
+        if(blocked is not null)trace.Clear();
+        return blocked;
+    }
+    /// <summary>Predict actual shape poses without consuming queued inputs or committing bodies.</summary>
+    public PlatformCompression? TryPreviewShapeMotion(double dt,double gravity,IReadOnlyList<MovingPlatformTrajectory> platforms,double startTime,
+        IEnumerable<int> bodyIds,out Dictionary<int,List<MovingPlatformSample>> shapeTrace)
+    {
+        if(!_allowShapeCharacterCoupling)throw new InvalidOperationException("Surface coupling is not enabled for this world.");
+        shapeTrace=bodyIds.Distinct().ToDictionary(id=>id,id=>new List<MovingPlatformSample>());
+        var blocked=AdvanceCore(dt,gravity,Array.Empty<PhysicalBodySnapshot>(),null,platforms,startTime,null,null,new(),shapeTrace);
+        if(blocked is not null)shapeTrace.Clear();return blocked;
+    }
+    private PlatformCompression? AdvanceCore(double dt,double gravity,IReadOnlyList<PhysicalBodySnapshot> characters,
         IReadOnlyDictionary<int,Vector2D>? pushes,IReadOnlyList<MovingPlatformTrajectory>? platforms,double startTime,
         IReadOnlySet<PhysicalBodyPair>? riderPairs,IReadOnlyDictionary<int,Aabb>? expectedSupports,
-        Dictionary<int,List<(double Time,Aabb Bounds)>>? trace)
+        Dictionary<int,List<(double Time,Aabb Bounds)>>? trace,Dictionary<int,List<MovingPlatformSample>>? shapeTrace=null,
+        IReadOnlyDictionary<int,RotatedShape>? expectedShapes=null)
     {
         if(!double.IsFinite(dt)||dt<=0||!double.IsFinite(gravity)||gravity>0) throw new ArgumentOutOfRangeException(nameof(dt));
         long start=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -191,8 +371,49 @@ public sealed class DynamicBodyWorld
         if(characters.Any(c=>c.Id.Kind!=PhysicalBodyKind.KinematicCharacter)||characters.Select(c=>c.Id).Distinct().Count()!=characters.Count)
             throw new ArgumentException("Invalid character boundaries.",nameof(characters));
         if(pushes is not null && pushes.Keys.Any(id=>!_bodies.ContainsKey(id))) throw new ArgumentException("Unknown push body.",nameof(pushes));
+        // Preview and commit run the same angular solver. Only previewed locked
+        // bodies publish AABB trajectories; rotating shapes still cannot use the motor.
+        AngularContactSolver.Result angular=default;
+        var angularDestroyed=new HashSet<int>();
+        var legacy = _bodies.Values.Where(b=>!b.Settings.AngularContacts).ToArray();
+        var activeAngular=_bodies.Values.Where(b=>b.Settings.AngularContacts).ToArray();
+        if((platforms?.Any(p=>p.IsShapeOnly)??false)&&legacy.Any(PlatformSolid))throw new InvalidOperationException("Shaped platforms require shared-solver solid bodies.");
+        if(trace is null||activeAngular.Any(b=>trace.ContainsKey(b.Id.LocalId)||(shapeTrace?.ContainsKey(b.Id.LocalId)??false)))
+        {
+            activeAngular=activeAngular.Select(b=>pushes is not null&&CharacterSolid(b)&&pushes.TryGetValue(b.Id.LocalId,out var f)
+                ?b with {PendingForce=b.PendingForce+f}:b).ToArray();
+            while(true)
+            {
+                if(trace is not null)foreach(var b in activeAngular)if(trace.TryGetValue(b.Id.LocalId,out var points))points.Clear();
+                if(shapeTrace is not null)foreach(var b in activeAngular)if(shapeTrace.TryGetValue(b.Id.LocalId,out var shapePoints))shapePoints.Clear();
+                angular=AngularContactSolver.Advance(activeAngular,_terrain,Materials,Surface,Solid,PairSolid,dt,gravity,platforms,startTime,characters,riderPairs,trace,shapeTrace);
+                if(angular.Compression is not { } blocked)break;
+                if(blocked.BodyIds.Any(id=>Get(id).Settings.CrushResponse==RigidBodyCrushResponse.StopPlatform))return blocked;
+                int id=blocked.BodyIds.First();
+                if(!angularDestroyed.Add(id))throw new InvalidOperationException("Repeated staged angular destruction; tick not committed.");
+                if(trace is not null&&trace.TryGetValue(id,out var destroyedPoints))destroyedPoints.Clear();
+                if(shapeTrace is not null&&shapeTrace.TryGetValue(id,out var destroyedShapes))destroyedShapes.Clear();
+                activeAngular=activeAngular.Where(b=>b.Id.LocalId!=id).ToArray();
+            }
+        }
+        long nextAngularContacts=checked(AngularContacts+angular.Contacts);
+        // Verify previewed support endpoints and all character-solid angular boxes
+        // before committing either collision lane. No overlap exemptions at tick end.
+        if(trace is null)
+        {
+            if(expectedSupports is not null)foreach(var expected in expectedSupports)
+                if(_bodies[expected.Key].Settings.AngularContacts&&
+                    !angular.Bodies.Any(b=>b.Id.LocalId==expected.Key&&b.Bounds==expected.Value))
+                    throw new InvalidOperationException($"Mixed support {expected.Key} changed during character coupling; tick not committed.");
+            if(expectedShapes is not null)foreach(var expected in expectedShapes)
+                if(!angular.Bodies.Any(b=>b.Id.LocalId==expected.Key&&b.Shape==expected.Value))
+                    throw new InvalidOperationException($"Predicted shape {expected.Key} changed; tick not committed.");
+            foreach(var b in angular.Bodies)if(CharacterSolid(b))foreach(var c in characters)
+                if(CharacterPenetrates(b,c.Bounds))
+                    throw new InvalidOperationException($"Mixed character/body overlap: {c.Id.LocalId}/{b.Id.LocalId}; tick not committed.");
+        }
         bool useCharacters=characters.Count>0&&_bodies.Values.Any(CharacterSolid);
-        if(useCharacters||_bodies.Values.Any(b=>(b.Settings.Filter.Mask&BodyCollisionLayer.Dynamic)!=0||PlatformSolid(b)))
+        if(useCharacters||legacy.Any(b=>(b.Settings.Filter.Mask&BodyCollisionLayer.Dynamic)!=0||PlatformSolid(b)))
         {
             // Allocate temporary collider IDs in the solver adapter only; body identities remain typed.
             var boundaries=new Dictionary<int,PhysicalBodySnapshot>();
@@ -203,35 +424,29 @@ public sealed class DynamicBodyWorld
                 boundaries.Add(nextId--,character);
             }
             var terrain=boundaries.Count==0?_terrain:SpatialColliderSet.Wrap(_terrain.Concat(boundaries.Select(p=>new StaticAabbCollider(p.Key,p.Value.Bounds))).ToArray());
-            var inputs=_bodies.Values.Select(b=>pushes is not null&&pushes.TryGetValue(b.Id.LocalId,out var f)&&CharacterSolid(b)
+            var inputs=legacy.Select(b=>pushes is not null&&pushes.TryGetValue(b.Id.LocalId,out var f)&&CharacterSolid(b)
                 ?b with {PendingForce=b.PendingForce+f}:b);
-            var active=inputs.ToArray();var destroyed=new HashSet<int>();
+            var active=inputs.ToArray();var destroyed=new HashSet<int>(angularDestroyed);
             DynamicContactSolver.Result result;
             while(true)
             {
-                try
-                {
-                    if(trace is not null)foreach(var points in trace.Values)points.Clear();
-                    result=DynamicContactSolver.Advance(active,terrain,Materials,Surface,
-                        (b,c)=>boundaries.TryGetValue(c.Id,out var character)?CharacterSolid(b)&&
-                            !(riderPairs?.Contains(new PhysicalBodyPair(b.Id,character.Id))??false):Solid(b,c),PairSolid,dt,gravity,
-                        boundaries.Keys.ToHashSet(),platforms,startTime,trace);
-                    break;
-                }
-                catch(PlatformPropCompressionException ex)
-                {
-                    // Stop takes precedence in mixed chains. Destruction is staged; retry from
-                    // the committed tick with one fewer participant. No mutation on failure.
-                    if(ex.BodyIds.Any(id=>Get(id).Settings.CrushResponse==RigidBodyCrushResponse.StopPlatform))throw;
-                    int id=ex.BodyIds.First();if(!destroyed.Add(id))throw;
-                    active=active.Where(b=>b.Id.LocalId!=id).ToArray();
-                }
+                if(trace is not null)foreach(var body in legacy)if(trace.TryGetValue(body.Id.LocalId,out var points))points.Clear();
+                result=DynamicContactSolver.Advance(active,terrain,Materials,Surface,
+                    (b,c)=>boundaries.TryGetValue(c.Id,out var character)?CharacterSolid(b)&&
+                        !(riderPairs?.Contains(new PhysicalBodyPair(b.Id,character.Id))??false):Solid(b,c),PairSolid,dt,gravity,
+                    boundaries.Keys.ToHashSet(),platforms,startTime,trace);
+                if(result.Compression is not { } blocked)break;
+                // Stop takes precedence; destruction is staged until both lanes succeed.
+                if(blocked.BodyIds.Any(id=>Get(id).Settings.CrushResponse==RigidBodyCrushResponse.StopPlatform))return blocked;
+                int id=blocked.BodyIds.First();
+                if(!destroyed.Add(id))throw new InvalidOperationException("Repeated staged linear destruction; tick not committed.");
+                active=active.Where(b=>b.Id.LocalId!=id).ToArray();
             }
-            if(trace is not null)return; // No bodies, exclusions, impulses or metrics committed.
+            if(trace is not null)return null; // No bodies, exclusions, impulses or metrics committed.
             // The rider/support pair was swept by the motor against the preview.
             // Reject a changed support path endpoint or penetration BEFORE any commit.
             if(expectedSupports is not null)foreach(var expected in expectedSupports)
-                if(!result.Bodies.TryGetValue(expected.Key,out var support)||support.Bounds!=expected.Value)
+                if(!_bodies[expected.Key].Settings.AngularContacts&&(!result.Bodies.TryGetValue(expected.Key,out var support)||support.Bounds!=expected.Value))
                     throw new InvalidOperationException($"Dynamic support {expected.Key} changed during character coupling; tick not committed.");
             if(riderPairs is not null)foreach(var character in characters)foreach(var body in result.Bodies.Values)
                 if(riderPairs.Contains(new PhysicalBodyPair(body.Id,character.Id))&&AabbCollisionDetector.Overlaps(body.Bounds,character.Bounds))
@@ -239,18 +454,24 @@ public sealed class DynamicBodyWorld
             var nextMetrics=new DynamicStepMetrics(checked(Metrics.Steps+1),checked(Metrics.Sweeps+result.Sweeps),checked(Metrics.Contacts+result.Contacts));
             long nextPairs=checked(PairContacts+result.Pairs);
             long nextIterations=checked(CoupledEventIterations+result.EventIterations);
-            long nextCharacterImpacts=checked(CharacterBoundaryImpacts+result.CharacterImpacts);
+            long nextCharacterImpacts=checked(CharacterBoundaryImpacts+result.CharacterImpacts+angular.CharacterContacts);
             long nextPushes=checked(CharacterPushes+(pushes?.Count??0));
-            long nextPlatformContacts=checked(PlatformContacts+result.PlatformImpacts);
+            long nextPlatformContacts=checked(PlatformContacts+result.PlatformImpacts+angular.PlatformContacts);
             long nextDestroyed=checked(DestroyedByPlatform+destroyed.Count);
+            // Angular inputs commit only after the coupled solve and support checks succeed.
+            // Stage every update before assigning _bodies, including on numerical failure.
+            foreach(var input in active)
+                if(input.Settings.RotationEnabled)result.Bodies[input.Id.LocalId]=AdvanceAngular(result.Bodies[input.Id.LocalId],dt);
+            foreach(var body in angular.Bodies!)result.Bodies.Add(body.Id.LocalId,body);
+            AngularContacts=nextAngularContacts;LastAngularSubsteps=angular.Substeps;LastAngularProjectionPasses=angular.ProjectionPasses;LastMixedContactPoints=angular.MixedContacts;
             _bodies=result.Bodies;foreach(int id in destroyed)_ignored.Remove(DynamicId(id));
             PlatformContacts=nextPlatformContacts;DestroyedByPlatform=nextDestroyed;LastPlatformDestroyedBodyIds=Array.AsReadOnly(destroyed.OrderBy(id=>id).ToArray());Metrics=nextMetrics;PairContacts=nextPairs;LargestContactIsland=result.LargestIsland;
             CharacterBoundaryImpacts=nextCharacterImpacts;CharacterPushes=nextPushes;CoupledEventIterations=nextIterations;
-            LastStepMilliseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;TotalStepMilliseconds+=LastStepMilliseconds;return;
+            LastStepMilliseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;TotalStepMilliseconds+=LastStepMilliseconds;return null;
         }
-        if(trace is not null)return;
+        if(trace is not null)return null;
         var staged=new SortedDictionary<int,DynamicBodyState>();long sweeps=0,contacts=0;
-        foreach(var s in _bodies.Values)
+        foreach(var s in legacy)
         {
             double inverse=1/s.Definition.ResolveMass(Materials)!.Value;
             var mat=Materials.Require(s.Definition.MaterialId);
@@ -302,9 +523,16 @@ public sealed class DynamicBodyWorld
             }
             var next=s with {Bounds=box,Velocity=v,PendingForce=default,PendingImpulse=default};
             if(solid.Any(c=>AabbCollisionDetector.Overlaps(box,c.Bounds))) throw new InvalidOperationException("Unresolved dynamic terrain overlap.");
-            staged.Add(s.Id.LocalId,next);
+            staged.Add(s.Id.LocalId,AdvanceAngular(next,dt));
         }
         var metrics=new DynamicStepMetrics(checked(Metrics.Steps+1),checked(Metrics.Sweeps+sweeps),checked(Metrics.Contacts+contacts));
-        _bodies=staged;LastPlatformDestroyedBodyIds=Array.Empty<int>();Metrics=metrics;LargestContactIsland=0;LastStepMilliseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;TotalStepMilliseconds+=LastStepMilliseconds;
+        foreach(var body in angular.Bodies!)staged.Add(body.Id.LocalId,body);
+        long nextPlatformTotal=checked(PlatformContacts+angular.PlatformContacts);
+        long nextDestroyedTotal=checked(DestroyedByPlatform+angularDestroyed.Count);
+        AngularContacts=nextAngularContacts;LastAngularSubsteps=angular.Substeps;LastAngularProjectionPasses=angular.ProjectionPasses;LastMixedContactPoints=angular.MixedContacts;
+        _bodies=staged;foreach(int id in angularDestroyed)_ignored.Remove(DynamicId(id));
+        PlatformContacts=nextPlatformTotal;DestroyedByPlatform=nextDestroyedTotal;
+        LastPlatformDestroyedBodyIds=Array.AsReadOnly(angularDestroyed.OrderBy(id=>id).ToArray());Metrics=metrics;LargestContactIsland=0;LastStepMilliseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;TotalStepMilliseconds+=LastStepMilliseconds;
+        return null;
     }
 }

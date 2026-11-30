@@ -197,6 +197,15 @@ public sealed class SteerableJumpMotor
         double durationSeconds, HorizontalDirection direction,
         bool jumpReleasedThisStep = false, double externalHorizontalSpeed = 0.0)
     {
+        var result = StepOutcome(durationSeconds, direction, jumpReleasedThisStep, externalHorizontalSpeed);
+        if (result.Crush is { } crush) throw new CharacterCrushException(crush);
+        return result;
+    }
+
+    public SteerableJumpStepResult StepOutcome(
+        double durationSeconds, HorizontalDirection direction,
+        bool jumpReleasedThisStep = false, double externalHorizontalSpeed = 0.0)
+    {
         if (!double.IsFinite(externalHorizontalSpeed) ||
             Math.Abs(externalHorizontalSpeed) > 10000.0)
             throw new ArgumentOutOfRangeException(nameof(externalHorizontalSpeed));
@@ -293,8 +302,9 @@ public sealed class SteerableJumpMotor
             // bounded distance, before querying the next analytical segment.
             // A side repair keeps the reference Y law unchanged.
             if (contacts.Count > 0)
-                OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds,
-                    _worldTimeSeconds + elapsed, _obstacles, _movingPlatformColliders);
+                if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds,
+                    _worldTimeSeconds + elapsed, _obstacles, _movingPlatformColliders) is { } closingCrush1)
+                    return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = closingCrush1 };
             foreach (MovingPlatformTrajectory platform in _movingPlatformColliders)
             {
                 MovingPlatformSample snapshot = platform.Evaluate(
@@ -586,7 +596,7 @@ public sealed class SteerableJumpMotor
                     segmentWorldStart, segmentDuration,
                     _obstacles, _movingPlatformColliders);
             if (horizontalCrush is not null)
-                throw new CharacterCrushException(horizontalCrush);
+                return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = horizontalCrush };
 
             // One authoritative query chooses between static geometry and
             // moving platforms. This motion phase was already split at X/Y
@@ -621,8 +631,9 @@ public sealed class SteerableJumpMotor
 
             // A persistent opposite side is a constraint even if it did not
             // generate a second equal-time analytical impact.
-            OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(hit.Value.BodyBoundsAtImpact,
-                _worldTimeSeconds + elapsed + hit.Value.TimeSeconds, _obstacles, _movingPlatformColliders);
+            if (OpposingSurfaceCrushDetector.FindClosingSideContact(hit.Value.BodyBoundsAtImpact,
+                _worldTimeSeconds + elapsed + hit.Value.TimeSeconds, _obstacles, _movingPlatformColliders) is { } closingCrush2)
+                    return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = closingCrush2 };
 
             // Milestone 27 intentional assistance: a single *static*
             // ceiling corner can be cleared by a designer-bounded lateral
@@ -682,10 +693,11 @@ public sealed class SteerableJumpMotor
                 // A verified multi-contact instant constrains both axes in
                 // one operation; alternating ceiling/floor or wall/platform
                 // impacts are never allowed to consume time-zero events.
-                var resolved = SimultaneousContactResolver.Resolve(
+                var resolved = SimultaneousContactResolver.ResolveOutcome(
                     incomingGroup, accelerationGroup, simultaneous,
                     CollisionResponseMode.Slide, worldImpact,
                     simultaneous[0].BodyBoundsAtImpact);
+                if (resolved.Crush is { } contactCrush) return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = contactCrush };
 
                 Aabb impactBounds = simultaneous[0].BodyBoundsAtImpact;
                 // Canonicalize each VERIFIED face at the same authoritative
@@ -798,9 +810,10 @@ public sealed class SteerableJumpMotor
         if (motionEnd > _worldTimeSeconds &&
             OpposingSurfaceCrushDetector.AtPenetratingSideEndpoint(_bounds, bounds,
                 _worldTimeSeconds, motionEnd, _obstacles, _movingPlatformColliders) is { } endpointCrush)
-            throw new CharacterCrushException(endpointCrush);
-        OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds,
-            motionEnd, _obstacles, _movingPlatformColliders);
+            return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = endpointCrush };
+        if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds,
+            motionEnd, _obstacles, _movingPlatformColliders) is { } closingCrush3)
+                    return new SteerableJumpStepResult(_bounds, _velocity, _grounded, []) { Crush = closingCrush3 };
         bounds = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(
             bounds, motionEnd, _movingPlatformColliders, _obstacles);
         // Publish exactly face-aligned static support at the jump boundary;

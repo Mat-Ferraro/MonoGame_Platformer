@@ -32,6 +32,23 @@ public static class UnifiedAcceleratedKinematicStepper
         int maxContactEvents = 8,
         SimulationFaultSession? diagnostics = null)
     {
+        var result = StepOutcome(initialBounds, initialVelocity, acceleration, worldStartSeconds, durationSeconds, staticColliders, movingPlatforms, responseMode, maxContactEvents, diagnostics);
+        if (result.Crush is { } crush) throw new CharacterCrushException(crush);
+        return result;
+    }
+
+    public static UnifiedAcceleratedStepResult StepOutcome(
+        Aabb initialBounds,
+        Vector2D initialVelocity,
+        Vector2D acceleration,
+        double worldStartSeconds,
+        double durationSeconds,
+        IReadOnlyList<StaticAabbCollider> staticColliders,
+        IReadOnlyList<MovingPlatformTrajectory> movingPlatforms,
+        CollisionResponseMode responseMode = CollisionResponseMode.Slide,
+        int maxContactEvents = 8,
+        SimulationFaultSession? diagnostics = null)
+    {
         if (!Enum.IsDefined(responseMode))
             throw new ArgumentOutOfRangeException(nameof(responseMode));
         if (maxContactEvents < 1)
@@ -80,7 +97,8 @@ public static class UnifiedAcceleratedKinematicStepper
                         "Post-contact endpoint interval exceeds the safe motion bound.");
                 Aabb atEnd = bounds.Translated(tail.Position);
                 if (responseMode == CollisionResponseMode.Slide)
-                    OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(atEnd, worldEnd, staticColliders, movingPlatforms);
+                    if (OpposingSurfaceCrushDetector.FindClosingSideContact(atEnd, worldEnd, staticColliders, movingPlatforms) is { } sideCrush1)
+                        return new UnifiedAcceleratedStepResult(initialBounds, initialVelocity, acceleration, 0, null, []) { Crush = sideCrush1 };
                 atEnd = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(
                     atEnd, worldEnd, movingPlatforms, staticColliders);
                 // Bounded static-floor canonicalization is legal only AFTER
@@ -116,7 +134,8 @@ public static class UnifiedAcceleratedKinematicStepper
             if (contacts.Count > 0)
             {
                 if (responseMode == CollisionResponseMode.Slide)
-                    OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds, absoluteTime, staticColliders, movingPlatforms);
+                    if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds, absoluteTime, staticColliders, movingPlatforms) is { } sideCrush2)
+                        return new UnifiedAcceleratedStepResult(initialBounds, initialVelocity, acceleration, 0, null, []) { Crush = sideCrush2 };
                 bounds = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(
                     bounds, absoluteTime, movingPlatforms, staticColliders);
                 // Only representationally tiny top-face overlap is aligned.
@@ -133,7 +152,8 @@ public static class UnifiedAcceleratedKinematicStepper
                     Vector2D.Zero, velocity, activeAcceleration, remaining);
                 bounds = bounds.Translated(sample.Position);
                 if (responseMode == CollisionResponseMode.Slide)
-                    OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(bounds, worldEnd, staticColliders, movingPlatforms);
+                    if (OpposingSurfaceCrushDetector.FindClosingSideContact(bounds, worldEnd, staticColliders, movingPlatforms) is { } sideCrush3)
+                        return new UnifiedAcceleratedStepResult(initialBounds, initialVelocity, acceleration, 0, null, []) { Crush = sideCrush3 };
                 bounds = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(
                     bounds, worldStartSeconds + durationSeconds,
                     movingPlatforms, staticColliders);
@@ -163,8 +183,9 @@ public static class UnifiedAcceleratedKinematicStepper
 
             UnifiedCollisionHit hit = next.Value;
             if (responseMode == CollisionResponseMode.Slide)
-                OpposingSurfaceCrushDetector.ThrowIfClosingSideContact(hit.BodyBoundsAtImpact,
-                    absoluteTime + hit.TimeSeconds, staticColliders, movingPlatforms);
+                if (OpposingSurfaceCrushDetector.FindClosingSideContact(hit.BodyBoundsAtImpact,
+                    absoluteTime + hit.TimeSeconds, staticColliders, movingPlatforms) is { } sideCrush4)
+                        return new UnifiedAcceleratedStepResult(initialBounds, initialVelocity, acceleration, 0, null, []) { Crush = sideCrush4 };
 
             // A vertical sweep can encounter a corner where the player's side
             // is a few binary64 ULPs inside a moving platform's side face.
@@ -212,9 +233,10 @@ public static class UnifiedAcceleratedKinematicStepper
 
                 double eventTime = worldStartSeconds + elapsed + hit.TimeSeconds;
                 Vector2D incomingGroup = hit.BodyVelocityAtImpact;
-                var resolved = SimultaneousContactResolver.Resolve(
+                var resolved = SimultaneousContactResolver.ResolveOutcome(
                     incomingGroup, activeAcceleration, coincident, responseMode,
                     eventTime, hit.BodyBoundsAtImpact);
+                if (resolved.Crush is { } contactCrush) return new UnifiedAcceleratedStepResult(initialBounds, initialVelocity, acceleration, 0, null, []) { Crush = contactCrush };
                 elapsed += hit.TimeSeconds;
                 bounds = hit.BodyBoundsAtImpact;
                 bounds = MovingPlatformOverlapResolver.AlignPrecisionSideOverlap(

@@ -1,4 +1,5 @@
 using PlatformerSandbox.Foundation.Geometry;
+using PlatformerSandbox.Simulation.Physics;
 
 namespace PlatformerSandbox.Simulation.MovingPlatforms;
 
@@ -13,13 +14,20 @@ public sealed class MovingPlatformTrajectory
 {
     public MovingPlatformTrajectory(
         int id, Aabb initialBounds, Vector2D travelOffset,
-        double oneWayDurationSeconds)
+        double oneWayDurationSeconds) : this(id,initialBounds,travelOffset,oneWayDurationSeconds,null,0) { }
+
+    /// <summary>Prescribed rigid-only shape trajectory; translation and oscillating rotation share a phase.</summary>
+    public static MovingPlatformTrajectory ForShape(int id,RotatedShape initialShape,Vector2D travelOffset,double oneWayDurationSeconds,double angularTravel=0)
+        =>new(id,initialShape.Bounds,travelOffset,oneWayDurationSeconds,initialShape,angularTravel);
+
+    private MovingPlatformTrajectory(int id,Aabb initialBounds,Vector2D travelOffset,double oneWayDurationSeconds,RotatedShape? initialShape,double angularTravel)
     {
         if (id < 0)
             throw new ArgumentOutOfRangeException(nameof(id));
         if (!initialBounds.IsValid)
             throw new ArgumentException("A valid platform AABB is required.", nameof(initialBounds));
-        if (travelOffset == Vector2D.Zero)
+        if(!double.IsFinite(angularTravel))throw new ArgumentOutOfRangeException(nameof(angularTravel));
+        if (travelOffset == Vector2D.Zero && angularTravel==0)
             throw new ArgumentException("Stationary platforms belong in the static collider set.",
                 nameof(travelOffset));
         if (!double.IsFinite(oneWayDurationSeconds) || oneWayDurationSeconds <= 0.0 ||
@@ -35,6 +43,8 @@ public sealed class MovingPlatformTrajectory
         TravelOffset = travelOffset;
         OneWayDurationSeconds = oneWayDurationSeconds;
         TravelVelocity = travelVelocity;
+        InitialShape=initialShape;AngularTravel=angularTravel;
+        if(initialShape is not null) { _=initialShape.WithPose(initialShape.Center+travelOffset,initialShape.Angle+angularTravel); _=AngularMotion.Finite(angularTravel/oneWayDurationSeconds); }
     }
 
     // A transient, solver-recorded path for a dynamic support. It is not authored
@@ -56,15 +66,71 @@ public sealed class MovingPlatformTrajectory
                 (i>0&&points[i].Time<=points[i-1].Time))throw new ArgumentException("Invalid tick motion point.");
         return new MovingPlatformTrajectory(id,points.ToArray());
     }
+    private readonly MovingPlatformSample[]? _shapeTickMotion;
+    // Full trace envelope includes intermediate rotations, not just endpoint AABBs.
+    internal Aabb? ShapeTraceEnvelope { get; }
+    private MovingPlatformTrajectory(int id,MovingPlatformSample[] points)
+    {
+        Id=id;_shapeTickMotion=points;InitialShape=points[0].CollisionShape!;InitialBounds=InitialShape.Bounds;
+        OneWayDurationSeconds=points[^1].TimeSeconds-points[0].TimeSeconds;
+        TravelOffset=points[^1].CollisionShape!.Center-InitialShape.Center;TravelVelocity=TravelOffset*(1/OneWayDurationSeconds);
+        var shapes=points.Select(s=>s.CollisionShape!).ToArray();
+        ShapeTraceEnvelope=new Aabb(new(shapes.Min(s=>s.Center.X-s.Radius),shapes.Min(s=>s.Center.Y-s.Radius)),
+            new(shapes.Max(s=>s.Center.X+s.Radius),shapes.Max(s=>s.Center.Y+s.Radius)));
+    }
+    /// <summary>Immutable, within-tick predicted shape trajectory. No authored playback authority.</summary>
+    public static MovingPlatformTrajectory FromShapeTickMotion(int id,IReadOnlyList<MovingPlatformSample> points)
+    {
+        if(id<0||points.Count<2)throw new ArgumentException("Invalid shape trace.");
+        for(int i=0;i<points.Count;i++)
+            if(points[i].CollisionShape is null||!double.IsFinite(points[i].TimeSeconds)||points[i].TimeSeconds<0||
+               (i>0&&points[i].TimeSeconds<=points[i-1].TimeSeconds))throw new ArgumentException("Invalid shape trace point.");
+        return new(id,points.ToArray());
+    }
+    private int ShapeTraceLeg(double time)
+    {
+        var points=_shapeTickMotion!;int lo=0,hi=points.Length-1;
+        while(hi-lo>1){int mid=lo+(hi-lo)/2;if(time<points[mid].TimeSeconds)hi=mid;else lo=mid;}
+        return lo;
+    }
+    /// <summary>Pose travel bound, including solver projection, not a physical contact velocity.
+    /// Only valid until TimeUntilNextTurn(time), which includes trace sample boundaries.</summary>
+    public double GeometricPointSpeed(double time)
+    {
+        if(_shapeTickMotion is { } points)
+        {
+            int i=ShapeTraceLeg(time);var a=points[i];var b=points[i+1];
+            var x=a.CollisionShape!;var y=b.CollisionShape!;var d=y.Center-x.Center;
+            return (Math.Sqrt(d.X*d.X+d.Y*d.Y)+(x.Kind==RotatedShapeKind.Circle?0:Math.Abs(AngularMotion.Normalize(y.Angle-x.Angle))*x.Radius))/(b.TimeSeconds-a.TimeSeconds);
+        }
+        var sample=Evaluate(time);var v=sample.Velocity;var shape=sample.CollisionShape;
+        return Math.Sqrt(v.X*v.X+v.Y*v.Y)+(shape is not null&&shape.Kind!=RotatedShapeKind.Circle?Math.Abs(sample.AngularVelocity)*shape.Radius:0);
+    }
+    private MovingPlatformSample EvaluateShapeTrace(double time)
+    {
+        var points=_shapeTickMotion!;int leg=ShapeTraceLeg(time);
+        var a=points[leg];var b=points[leg+1];var shape=a.CollisionShape!;var end=b.CollisionShape!;
+        double duration=b.TimeSeconds-a.TimeSeconds;double u=Math.Clamp((time-a.TimeSeconds)/duration,0,1);
+        double angleDelta=AngularMotion.Normalize(end.Angle-shape.Angle);
+        // Position corrections are not physical impulses. Use recorded physical
+        // velocities for contact transport, never finite differences of corrected poses.
+        var velocity=a.Velocity+(b.Velocity-a.Velocity)*u;
+        double spin=a.AngularVelocity+(b.AngularVelocity-a.AngularVelocity)*u;
+        var pose=u==0?shape:u==1?end:shape.WithPose(shape.Center+(end.Center-shape.Center)*u,shape.Angle+angleDelta*u);
+        return new(Id,pose.Bounds,velocity,time){CollisionShape=pose,AngularVelocity=spin};
+    }
     private int TickLeg(double time)
     {
         var points=_tickMotion!;
         for(int i=1;i<points.Length-1;i++)if(time<points[i].Time)return i-1;
         return points.Length-2;
     }
-    public bool IsTickMotion => _tickMotion is not null;
+    public bool IsTickMotion => _tickMotion is not null||_shapeTickMotion is not null;
     public int Id { get; }
     public Aabb InitialBounds { get; }
+    public RotatedShape? InitialShape { get; }
+    public double AngularTravel { get; }
+    public bool IsShapeOnly=>InitialShape is not null;
     public Vector2D TravelOffset { get; }
     public Vector2D TravelVelocity { get; }
     public double OneWayDurationSeconds { get; }
@@ -73,8 +139,8 @@ public sealed class MovingPlatformTrajectory
     // Authored paths remain immutable. Each WorldSession owns a separate runtime copy.
     private readonly List<PlaybackSegment> _playback = new();
     private bool _runtimeCopy;
-    private readonly record struct PlaybackSegment(double Start, double LocalPhase, bool Paused, Aabb Anchor);
-    public MovingPlatformTrajectory CreateRuntimeCopy() => new(Id, InitialBounds, TravelOffset, OneWayDurationSeconds) { _runtimeCopy = true };
+    private readonly record struct PlaybackSegment(double Start, double LocalPhase, bool Paused, Aabb Anchor, RotatedShape? ShapeAnchor);
+    public MovingPlatformTrajectory CreateRuntimeCopy() => new(Id, InitialBounds, TravelOffset, OneWayDurationSeconds,InitialShape,AngularTravel) { _runtimeCopy = true };
     /// <summary>Capture playback only, for a staged world tick which may retry with a blocked path.
     /// Invoke the returned restore action if the entire transaction fails.</summary>
     public Action CapturePlaybackRollback()
@@ -108,7 +174,7 @@ public sealed class MovingPlatformTrajectory
             throw new ArgumentOutOfRangeException(nameof(elapsedSeconds), "Playback commands must be chronological.");
         bool paused = index is int i && _playback[i].Paused;
         if ((command == PlatformPlaybackCommand.Pause && paused) || (command == PlatformPlaybackCommand.Resume && !paused)) return;
-        var anchor = Evaluate(elapsedSeconds).Bounds;
+        var anchor = Evaluate(elapsedSeconds);
         double phase = LocalPhase(elapsedSeconds, index);
         if (command == PlatformPlaybackCommand.Reverse)
         {
@@ -117,13 +183,14 @@ public sealed class MovingPlatformTrajectory
             phase = PeriodSeconds - phase;
         }
         else paused = command == PlatformPlaybackCommand.Pause;
-        var segment = new PlaybackSegment(elapsedSeconds, phase, paused, anchor);
+        var segment = new PlaybackSegment(elapsedSeconds, phase, paused, anchor.Bounds,anchor.CollisionShape);
         if (_playback.Count > 0 && _playback[^1].Start == elapsedSeconds) _playback[^1] = segment;
         else _playback.Add(segment);
     }
 
     public MovingPlatformSample Evaluate(double elapsedSeconds)
     {
+        if(_shapeTickMotion is not null)return EvaluateShapeTrace(elapsedSeconds);
         if(_tickMotion is { } points)
         {
             int legIndex = TickLeg(elapsedSeconds);
@@ -146,6 +213,18 @@ public sealed class MovingPlatformTrajectory
         Vector2D offset = progress == 0.0 ? Vector2D.Zero :
             progress == 1.0 ? TravelOffset : TravelOffset * progress;
         Vector2D velocity = outbound ? TravelVelocity : -TravelVelocity;
+        if(InitialShape is { } initialShape)
+        {
+            double spin=(outbound?1:-1)*AngularTravel/OneWayDurationSeconds;
+            var shape=initialShape.WithPose(initialShape.Center+offset,initialShape.Angle+AngularTravel*progress);
+            if(index is int k)
+            {
+                var segment=_playback[k];
+                if(segment.Paused)return new(Id,segment.Anchor,Vector2D.Zero,elapsedSeconds){CollisionShape=segment.ShapeAnchor};
+                if(elapsedSeconds==segment.Start)shape=segment.ShapeAnchor!;
+            }
+            return new(Id,shape.Bounds,velocity,elapsedSeconds){CollisionShape=shape,AngularVelocity=spin};
+        }
         if (index is int i)
         {
             var segment = _playback[i];
@@ -163,6 +242,12 @@ public sealed class MovingPlatformTrajectory
     /// </summary>
     public double TimeUntilNextTurn(double elapsedSeconds)
     {
+        if(_shapeTickMotion is { } shapePoints)
+        {
+            int leg=ShapeTraceLeg(elapsedSeconds);
+            if(elapsedSeconds<shapePoints[0].TimeSeconds)return shapePoints[0].TimeSeconds-elapsedSeconds;
+            return elapsedSeconds<shapePoints[leg+1].TimeSeconds?shapePoints[leg+1].TimeSeconds-elapsedSeconds:double.PositiveInfinity;
+        }
         if(_tickMotion is { } points)
         {
             foreach(var point in points)if(point.Time>elapsedSeconds)return point.Time-elapsedSeconds;

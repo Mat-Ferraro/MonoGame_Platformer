@@ -161,7 +161,7 @@ public static class OpposingSurfaceCrushDetector
     /// strict sweep to discover that there is no legal horizontal velocity.
     /// This is only a contact-boundary query, not initial-overlap recovery.
     /// </summary>
-    internal static void ThrowIfClosingSideContact(Aabb body, double time,
+    internal static CharacterCrushEvent? FindClosingSideContact(Aabb body, double time,
         IReadOnlyList<StaticAabbCollider> statics,
         IReadOnlyList<MovingPlatformTrajectory> platforms)
     {
@@ -191,7 +191,7 @@ public static class OpposingSurfaceCrushDetector
                     wall.Id, CharacterCrushAxis.Horizontal, time, body));
             }
         }
-        if (crush is not null) throw new CharacterCrushException(crush);
+        return crush;
     }
 
     /// <summary>

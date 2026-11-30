@@ -21,6 +21,7 @@ public sealed class UnifiedAcceleratedStepResult
         Contacts = Array.AsReadOnly((CharacterControlContact[])contacts.Clone());
     }
 
+    public CharacterCrushEvent? Crush { get; internal init; }
     public Aabb Bounds { get; }
     public Vector2D Velocity { get; }
     public Vector2D Acceleration { get; }

@@ -253,9 +253,8 @@ public sealed class MovementGymSession
         // Physical crushing is a gameplay outcome, independent of fault
         // sensitivity. Only the specifically classified event can respawn:
         // unknown errors and numerical faults keep their existing policies.
-        CharacterControlStepResult result = MovementGymCrushHandler.Execute<CharacterControlStepResult>(
-            () => MovementGymCheckpointFallback.Execute(
-                () => _motor.Step(durationSeconds, direction, plan.StartJump,
+        CharacterControlStepResult result = MovementGymCheckpointFallback.Execute(
+                () => _motor.StepOutcome(durationSeconds, direction, plan.StartJump,
                     jumpReleasedThisStep || plan.ReleaseOnStart,
                     jumpGraceAuthorized: plan.AuthorizeCoyote),
                 fault =>
@@ -271,15 +270,16 @@ public sealed class MovementGymSession
                     _jumpTiming.Reset();
                     checkpointRestarted = true;
                     return _motor.Step(0.0, HorizontalDirection.Neutral, false);
-                }, _faultPolicy.Sensitivity, _consecutiveCheckpointFallbacks),
-            crush =>
-            {
+                }, _faultPolicy.Sensitivity, _consecutiveCheckpointFallbacks);
+        if(result.Crush is { } crush)
+        {
+            if(_crushPolicy != MovementGymCrushPolicy.Respawn) throw new CharacterCrushException(crush);
                 CrushRespawns++;
                 LastCrush = crush;
                 Reset();
                 checkpointRestarted = true;
-                return _motor.Step(0.0, HorizontalDirection.Neutral, false);
-            }, _crushPolicy);
+                result = _motor.Step(0.0, HorizontalDirection.Neutral, false);
+        }
         if (checkpointRestarted)
             return result;
         TotalAssists += result.Assists.Count;

@@ -58,7 +58,7 @@ class PB01ToolTests(unittest.TestCase):
     def test_coupled_fixture_pairs_and_capture_target(self):
         fixture=json.loads((ROOT/'Content/Physics/DynamicBodies.json').read_text())['Levels']
         for level,base,count in [('PHYSICS_INTERACTION_LAB',6,10),('ENGINE_INTEGRATION_LAB',9,14)]:
-            entries=fixture[level];self.assertEqual(count,len(entries))
+            entries=[e for e in fixture[level] if not e.get('RotationEnabled') and not e.get('UseAngularContacts')];self.assertEqual(count,len(entries))
             self.assertTrue(all(set(e['CollisionMask'].split(', '))=={'Terrain','Platform','Dynamic','Character'} for e in entries))
             def box(e):
                 x,y=e['X'],e['Y'];hx,hy=e.get('HalfWidth',.5),e.get('HalfHeight',.5)
@@ -94,14 +94,83 @@ class PB01ToolTests(unittest.TestCase):
             spawn=next(e for layer in data['layerInstances'] for e in layer['entityInstances'] if e['__identifier']=='PlayerSpawn')
             x=(spawn['px'][0]+spawn['width']/2)/32; y=(data['pxHei']-spawn['px'][1]-spawn['height'])/32
             for e in fixtures[level]:
+                if e.get('RotationEnabled') or e.get('UseAngularContacts'):
+                    self.assertTrue(set(e['CollisionMask'].split(', ')) <= ({'None','Terrain','AngularDynamic','Platform'} | ({'Character'} if not e.get('RotationEnabled') else set())));continue
                 self.assertIn('Character',e['CollisionMask'])
                 hx=e.get('HalfWidth',.5);hy=e.get('HalfHeight',.5)
                 self.assertFalse(x-.4<e['X']+hx and x+.4>e['X']-hx and y<e['Y']+hy and y+1.6>e['Y']-hy,(level,e))
 
+    def test_angular_fixture_geometry_and_masks(self):
+        import math
+        fixtures=json.loads((ROOT/'Content/Physics/DynamicBodies.json').read_text())['Levels']
+        def shape(e):
+            return (e.get('ShapeKind','Box'),e['X'],e['Y'],e.get('HalfWidth',.5),e.get('HalfHeight',.5),e.get('Angle',0))
+        def axes(s):
+            a=s[5];return ((math.cos(a),math.sin(a)),(-math.sin(a),math.cos(a)))
+        def dot(a,b):return a[0]*b[0]+a[1]*b[1]
+        def proj(s,n):return sum(h*abs(dot(ax,n)) for h,ax in zip(s[3:5],axes(s)))
+        def gap(a,b):
+            if a[0]==b[0]=='Circle':return math.hypot(a[1]-b[1],a[2]-b[2])-a[3]-b[3]
+            if a[0]=='Circle':return gap(b,a)
+            d=(b[1]-a[1],b[2]-a[2])
+            if b[0]=='Circle':
+                u,v=[abs(dot(d,ax))-h for ax,h in zip(axes(a),a[3:5])]
+                return (math.hypot(max(0,u),max(0,v)) if max(u,v)>0 else max(u,v))-b[3]
+            return max(abs(dot(d,n))-proj(a,n)-proj(b,n) for n in (*axes(a),*axes(b)))
+        for filename,level,count in [('RotationLab','ROTATION_LAB',12),('EngineIntegrationLab','ENGINE_INTEGRATION_LAB',6)]:
+            data=json.loads((ROOT/f'Content/Levels/{filename}.ldtk').read_text())['levels'][0]
+            grid=next(ly for ly in data['layerInstances'] if ly['__identifier']=='Collisions')
+            w=grid['__cWid'];h=grid['__cHei'];g=grid['__gridSize']/32
+            terrain=[('Box',(i%w+.5)*g,(h-i//w-.5)*g,g/2,g/2,0) for i,v in enumerate(grid['intGridCsv']) if v]
+            entries=[e for e in fixtures[level] if 'AngularDynamic' in e['CollisionMask']]
+            self.assertEqual(count,len(entries))
+            for i,e in enumerate(entries):
+                self.assertTrue(e.get('RotationEnabled') or e.get('UseAngularContacts'));self.assertTrue({'Terrain','AngularDynamic'} <= set(e['CollisionMask'].split(', ')) <= ({'Terrain','AngularDynamic','Platform'} | ({'Character'} if not e.get('RotationEnabled') else set())))
+                if e['ShapeKind']=='Circle':self.assertEqual(e['HalfWidth'],e['HalfHeight']);self.assertGreater(e['Mass'],0)
+                a=shape(e)
+                self.assertTrue(all(gap(a,b)>=-1e-8 for b in terrain),(level,e))
+                self.assertTrue(all(gap(a,shape(other))>=-1e-8 for other in entries[i+1:]),(level,e))
+
+    def test_mixed_fixture_opt_in_does_not_convert_legacy_crates(self):
+        fixtures=json.loads((ROOT/'Content/Physics/DynamicBodies.json').read_text())['Levels']
+        for level,ids in [('ROTATION_LAB',{15,16}),('ENGINE_INTEGRATION_LAB',{19})]:
+            entries=fixtures[level];locked=[e for e in entries if e.get('UseAngularContacts')]
+            self.assertEqual(ids,{e['Id'] for e in locked})
+            for e in locked:
+                self.assertFalse(e.get('RotationEnabled'));self.assertEqual('Box',e['ShapeKind']);self.assertEqual(0,e.get('Angle',0));self.assertEqual(0,e.get('AngularVelocity',0))
+                self.assertEqual({'Terrain','AngularDynamic'} | ({'Character'} if e['Id'] in {15,19} else set()),set(e['CollisionMask'].split(', ')))
+        for level in ('PHYSICS_INTERACTION_LAB','ENGINE_INTEGRATION_LAB'):
+            legacy=[e for e in fixtures[level] if not e.get('RotationEnabled') and not e.get('UseAngularContacts')]
+            self.assertTrue(all('Character' in e['CollisionMask'] and 'Dynamic' in e['CollisionMask'].split(', ') for e in legacy))
+
+    def test_angular_platform_station_geometry(self):
+        entries=json.loads((ROOT/'Content/Physics/DynamicBodies.json').read_text())['Levels']
+        for filename,level,expected in [('RotationLab','ROTATION_LAB',{8001,8002,8003}),('EngineIntegrationLab','ENGINE_INTEGRATION_LAB',{8003})]:
+            data=json.loads((ROOT/f'Content/Levels/{filename}.ldtk').read_text())['levels'][0]
+            grid=next(l for l in data['layerInstances'] if l['__identifier']=='Collisions');w=grid['__cWid'];g=grid['__gridSize']
+            terrain=[(i%w*g,i//w*g,(i%w+1)*g,(i//w+1)*g) for i,v in enumerate(grid['intGridCsv']) if v]
+            def overlap(a,b):return a[0]<b[2] and a[2]>b[0] and a[1]<b[3] and a[3]>b[1]
+            paths={}
+            for l in data['layerInstances']:
+                for e in l['entityInstances']:
+                    if e['__identifier']!='MovingPlatform':continue
+                    f={v['__identifier']:v['__value'] for v in e['fieldInstances']};id=f['ColliderId']
+                    if id not in expected:continue
+                    x,y=e['px'];dx=f['VelocityX']*32;dy=-f['VelocityY']*32
+                    start=(x,y,x+e['width'],y+e['height']);swept=(min(x,x+dx),min(y,y+dy),max(x,x+dx)+e['width'],max(y,y+dy)+e['height'])
+                    self.assertFalse(any(overlap(swept,t) for t in terrain),(level,id));paths[id]=(start,swept)
+            self.assertEqual(expected,set(paths))
+            fixtures=[e for e in entries[level] if e.get('RotationEnabled') and 'Platform' in e['CollisionMask']]
+            self.assertEqual(len(expected),len(fixtures))
+            for e in fixtures:
+                x=e['X']*32;y=data['pxHei']-e['Y']*32;hx=e['HalfWidth']*32;hy=e['HalfHeight']*32;bounds=(x-hx,y-hy,x+hx,y+hy)
+                self.assertFalse(any(overlap(bounds,b[0]) for b in paths.values()),(level,e))
+                self.assertTrue(any(overlap(bounds,b[1]) or bounds[3]==b[0][1] and bounds[0]>=b[0][0] and bounds[2]<=b[0][2] for b in paths.values()),(level,e))
+
     def test_absolute_tick_window_and_exercised_workload(self):
         c=bench.pb01_baseline_plan('quick')[0]
         m={'PB measurement start tick':'180','PB measurement end tick':'480','PB warmup start tick':'23',
-           'PB tick benchmark':'True','PB workload version':'7','PB committed coupled event iterations':'3','PB platform recovery attempts':'0','PB platform prop contacts':'1','PB prop pair impacts':'1','PB measured platform commands':'5',
+           'PB tick benchmark':'True','PB workload version':'13','PB committed coupled event iterations':'3','PB platform recovery attempts':'0','PB platform prop contacts':'1','PB prop pair impacts':'1','PB measured platform commands':'5',
            'PB measured deaths':'1','PB measured respawns':'1'}
         self.assertEqual(300,bench.validate_pb_tick_window(c,m))
         self.assertEqual('1',bench.environment(c,Path('capture'))['PS_PB01_PLATFORM_SCRIPT'])
@@ -111,7 +180,7 @@ class PB01ToolTests(unittest.TestCase):
     def test_crush_lifecycle_authored_defaults(self):
         data=json.loads((ROOT/'Content/Physics/CrushLifecycle.json').read_text())
         self.assertEqual(1,data['Version']);self.assertEqual('Death',data['Crush'])
-        self.assertEqual('Immediate',data['Respawn']['Mode']);self.assertIsNone(data['Respawn']['MaximumRespawns'])
+        self.assertEqual('Delayed',data['Respawn']['Mode']);self.assertEqual(60,data['Respawn']['DelayTicks']);self.assertIsNone(data['Respawn']['MaximumRespawns'])
         self.assertEqual({},data['Levels'])
 
     def test_runner_modes(self):
@@ -210,7 +279,7 @@ class PB01ToolTests(unittest.TestCase):
             f={x['__identifier']:x['__value'] for x in e['fieldInstances']};x,y=e['px'];dx=f['VelocityX']*32;dy=-f['VelocityY']*32
             swept=(min(x,x+dx),min(y,y+dy),max(x,x+dx)+e['width'],max(y,y+dy)+e['height'])
             self.assertFalse(any(overlaps(swept,b) for b in solid));self.assertFalse(any(overlaps(swept,b) for b in paths.values()));paths[f['ColliderId']]=swept
-        self.assertEqual({8001,8002},set(paths))
+        self.assertEqual({8001,8002,8003},set(paths))
         entries=json.loads((ROOT/'Content/Physics/DynamicBodies.json').read_text())['Levels']['ENGINE_INTEGRATION_LAB'];carrier,blocker=[next(e for e in entries if e['Id']==i) for i in (13,14)]
         for e in (carrier,blocker):self.assertEqual('StopPlatform',e['CrushResponse'])
         def box(e):return ((e['X']-.5)*32,level['pxHei']-(e['Y']+.5)*32,(e['X']+.5)*32,level['pxHei']-(e['Y']-.5)*32)

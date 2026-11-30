@@ -19,6 +19,16 @@ public static class SimultaneousContactResolver
         IReadOnlyList<UnifiedCollisionHit> simultaneousHits,
         CollisionResponseMode mode, double worldTimeSeconds, Aabb bodyAtImpact)
     {
+        var result = ResolveOutcome(incomingVelocity, acceleration, simultaneousHits, mode, worldTimeSeconds, bodyAtImpact);
+        if(result.Crush is { } crush) throw new CharacterCrushException(crush);
+        return (result.Velocity, result.Acceleration);
+    }
+
+    internal static (Vector2D Velocity, Vector2D Acceleration, CharacterCrushEvent? Crush) ResolveOutcome(
+        Vector2D incomingVelocity, Vector2D acceleration,
+        IReadOnlyList<UnifiedCollisionHit> simultaneousHits,
+        CollisionResponseMode mode, double worldTimeSeconds, Aabb bodyAtImpact)
+    {
         ArgumentNullException.ThrowIfNull(simultaneousHits);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (!double.IsFinite(worldTimeSeconds) || worldTimeSeconds < 0.0)
@@ -75,14 +85,14 @@ public static class SimultaneousContactResolver
         // increase the contact budget. At least one face must be moving for a
         // gameplay crush. Impossible static-only geometry is a simulation fault.
         if (minX > maxX)
-            ThrowOpposition(lowerX!.Value, upperX!.Value,
-                CharacterCrushAxis.Horizontal, worldTimeSeconds, bodyAtImpact);
+            return (default, default, CreateOpposition(lowerX!.Value, upperX!.Value,
+                CharacterCrushAxis.Horizontal, worldTimeSeconds, bodyAtImpact));
         if (minY > maxY)
-            ThrowOpposition(lowerY!.Value, upperY!.Value,
-                CharacterCrushAxis.Vertical, worldTimeSeconds, bodyAtImpact);
+            return (default, default, CreateOpposition(lowerY!.Value, upperY!.Value,
+                CharacterCrushAxis.Vertical, worldTimeSeconds, bodyAtImpact));
 
         if (mode == CollisionResponseMode.Stop)
-            return (Vector2D.Zero, Vector2D.Zero);
+            return (Vector2D.Zero, Vector2D.Zero, null);
 
         double x = Math.Clamp(incomingVelocity.X, minX, maxX);
         double y = Math.Clamp(incomingVelocity.Y, minY, maxY);
@@ -92,10 +102,10 @@ public static class SimultaneousContactResolver
         double ay = acceleration.Y;
         if ((x == minX && ax < 0) || (x == maxX && ax > 0)) ax = 0;
         if ((y == minY && ay < 0) || (y == maxY && ay > 0)) ay = 0;
-        return (new Vector2D(x, y), new Vector2D(ax, ay));
+        return (new Vector2D(x, y), new Vector2D(ax, ay), null);
     }
 
-    private static void ThrowOpposition(UnifiedCollisionHit lower,
+    private static CharacterCrushEvent CreateOpposition(UnifiedCollisionHit lower,
         UnifiedCollisionHit upper, CharacterCrushAxis axis,
         double worldTimeSeconds, Aabb body)
     {
@@ -107,7 +117,7 @@ public static class SimultaneousContactResolver
             ? (lower.ColliderId < upper.ColliderId ? lower : upper)
             : (lower.IsMovingPlatform ? lower : upper);
         UnifiedCollisionHit opposite = mover.ColliderId == lower.ColliderId ? upper : lower;
-        throw new CharacterCrushException(new CharacterCrushEvent(
-            mover.ColliderId, opposite.ColliderId, axis, worldTimeSeconds, body));
+        return new CharacterCrushEvent(
+            mover.ColliderId, opposite.ColliderId, axis, worldTimeSeconds, body);
     }
 }

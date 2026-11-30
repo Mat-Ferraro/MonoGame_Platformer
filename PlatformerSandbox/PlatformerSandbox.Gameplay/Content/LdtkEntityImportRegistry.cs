@@ -6,6 +6,8 @@ using PlatformerSandbox.Foundation.Geometry;
 using PlatformerSandbox.Gameplay.GameFlow;
 using PlatformerSandbox.Gameplay.World;
 using PlatformerSandbox.Simulation.MovingPlatforms;
+using PlatformerSandbox.Simulation.Physics;
+using PlatformerSandbox.Simulation.Collision.Detection;
 
 namespace PlatformerSandbox.Gameplay.Content;
 
@@ -98,6 +100,7 @@ public sealed class LdtkEntityImportContext
     public LdtkImportedLevel Imported { get; }
     internal List<WorldSpawnPoint> Spawns { get; }
     internal List<MovingPlatformTrajectory> Platforms { get; } = new();
+    internal List<StaticAabbCollider> ShapedTerrain { get; } = new();
     internal List<WorldTriggerDefinition> Triggers { get; } = new();
     internal Dictionary<string, string> Entrances { get; } = new(StringComparer.Ordinal);
     internal Dictionary<int, LdtkExitLink> Exits { get; } = new();
@@ -132,6 +135,11 @@ public sealed class LdtkEntityImportContext
     }
     public void AddMovingPlatform(int colliderId, Aabb bounds, Vector2D velocity, double travelSeconds) =>
         Platforms.Add(new MovingPlatformTrajectory(colliderId, bounds, velocity, travelSeconds));
+    public void AddRigidSurface(int id,RotatedShape shape,Vector2D offset,double duration,double angularTravel)
+    {
+        if(offset==Vector2D.Zero&&angularTravel==0)ShapedTerrain.Add(StaticAabbCollider.FromShape(id,shape));
+        else Platforms.Add(MovingPlatformTrajectory.ForShape(id,shape,offset,duration,angularTravel));
+    }
     private void AddTrigger(int id, string kind, Aabb bounds)
     {
         if (id <= 0 || !_triggerIds.Add(id))
@@ -194,6 +202,23 @@ public sealed class LdtkEntityImportRegistry
                 new Vector2D(e.Number("VelocityX", -50, 50),
                     e.Number("VelocityY", -50, 50)),
                 e.Number("TravelSeconds", 0.01, 60)));
+        registry.Register("RigidSurface", (c,e)=>
+        {
+            var bounds=e.Bounds;double hx=bounds.Width/2,hy=bounds.Height/2;
+            double angle=e.Number("AngleDegrees",-360,360)*Math.PI/180;
+            var shape=e.RequiredString("Shape") switch
+            {
+                "Box"=>RotatedShape.Box(bounds.Center,new(hx,hy),angle),
+                "Circle" when hx==hy=>RotatedShape.Circle(bounds.Center,hx),
+                "Ramp"=>RotatedShape.Polygon(bounds.Center,new ConvexPolygon(new Vector2D[]{new(-hx,-hy),new(hx,-hy),new(hx,hy)}),angle),
+                "Capsule" when hx>hy=>RotatedShape.Polygon(bounds.Center,ConvexPolygon.RoundedCapsule(hx-hy,hy,.005),angle),
+                "Polygon"=>RotatedShape.Polygon(bounds.Center,new ConvexPolygon((JsonSerializer.Deserialize<double[][]>(e.RequiredString("Vertices"))??throw new ArgumentException("Missing hull vertices.")).Select(v=>v.Length==2?new Vector2D(v[0],v[1]):throw new ArgumentException("Invalid hull vertex."))),angle),
+                _=>throw new ArgumentException("Invalid RigidSurface shape or dimensions.")
+            };
+            // The LDtk marker is the initial envelope's center, not the mass centroid.
+            shape=shape.WithPose(shape.Center+bounds.Center-shape.Bounds.Center,shape.Angle);
+            c.AddRigidSurface(e.PositiveId("ColliderId"),shape,new(e.Number("VelocityX",-50,50),e.Number("VelocityY",-50,50)),e.Number("TravelSeconds",.01,60),e.Number("AngularTravelDegrees",-360,360)*Math.PI/180);
+        });
         return registry;
     }
 }

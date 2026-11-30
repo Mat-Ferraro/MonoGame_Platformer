@@ -29,6 +29,7 @@ public readonly record struct WorldPlayerSnapshot(
     bool IsJumping, int? MovingSupportId, int JumpsStarted,
     bool JumpStartedThisTick)
 {
+    public int SurfaceSubsteps { get; init; }
     public WorldLifeStatus Life { get; init; }
     public bool IsDead => Life.IsDead;
     public CharacterStateSnapshot State { get; init; }
@@ -105,6 +106,8 @@ public sealed class WorldSession
     private WorldDefinition? _definition;
     private readonly SpatialColliderSet _staticColliders;
     private readonly MovingPlatformTrajectory[] _platforms;
+    private readonly SpatialColliderSet _characterStatic;
+    private readonly MovingPlatformTrajectory[] _characterPlatforms;
     private readonly HorizontalMotionProfile _groundMotion;
     private readonly HorizontalMotionProfile _airMotion;
     private readonly JumpFlightTrajectory _jumpFlight;
@@ -149,6 +152,8 @@ public sealed class WorldSession
 
         _staticColliders = SpatialColliderSet.Wrap(staticColliders);
         _platforms = movingPlatforms.Select(p => (p ?? throw new ArgumentException("Null platform.", nameof(movingPlatforms))).CreateRuntimeCopy()).ToArray();
+        _characterStatic=_staticColliders.Any(c=>c.IsShapeOnly)?SpatialColliderSet.Wrap(_staticColliders.Where(c=>!c.IsShapeOnly).ToArray()):_staticColliders;
+        _characterPlatforms=_platforms.Where(p=>!p.IsShapeOnly).ToArray();
         var colliderIds = new HashSet<int>();
         foreach (StaticAabbCollider collider in _staticColliders)
         {
@@ -253,12 +258,15 @@ public sealed class WorldSession
             throw new InvalidOperationException("Prop adapter ID conflicts with authored collider ID.");
         return mapped;
     }
-    private IReadOnlyList<StaticAabbCollider> CharacterGeometry(DynamicBodyState[] props)=>props.Length==0?_staticColliders:
-        SpatialColliderSet.Wrap(_staticColliders.Concat(props.Select(b=>new StaticAabbCollider(PropColliderId(b.Id.LocalId),b.Bounds))).ToArray());
+    public bool UsesSurfaceLocomotion => _staticColliders.Any(c=>c.IsShapeOnly)||_platforms.Any(p=>p.IsShapeOnly);
+    public double SurfaceMaxSlopeDegrees { get; set; } = 45;
+    private IReadOnlyList<StaticAabbCollider> CharacterGeometry(DynamicBodyState[] props)=>props.Length==0?_characterStatic:
+        SpatialColliderSet.Wrap(_characterStatic.Concat(props.Where(b=>!b.Settings.RotationEnabled).Select(b=>new StaticAabbCollider(PropColliderId(b.Id.LocalId),b.Bounds))).ToArray());
     private DynamicBodyState[] CharacterSolidProps()=>DynamicBodies?.Bodies.Where(DynamicBodyWorld.CharacterSolid).ToArray()??Array.Empty<DynamicBodyState>();
     public void InstallDynamicBodies(PhysicsMaterialCatalog materials,IEnumerable<WorldDynamicBodyFixtures.Fixture> fixtures, IReadOnlyDictionary<int,string>? terrainMaterials=null)
     {
-        var candidate=new DynamicBodyWorld(_staticColliders,materials,terrainMaterials,LiveCharacterBounds,()=>MovingPlatforms);
+        var candidate=new DynamicBodyWorld(_staticColliders,materials,terrainMaterials,LiveCharacterBounds,()=>MovingPlatforms,UsesSurfaceLocomotion);
+        if(UsesSurfaceLocomotion&&!candidate.TryEnableUnifiedContactDomain(out var reason))throw new InvalidOperationException(reason);
         foreach(var fixture in fixtures) { _=PropColliderId(fixture.Id);fixture.AddTo(candidate); }
         DynamicBodies=candidate;
     }
@@ -276,7 +284,7 @@ public sealed class WorldSession
             .Concat((_definition?.Triggers??Array.Empty<WorldTriggerDefinition>()).Select(t=>new WorldSpatialObject(WorldSpatialKind.Trigger,t.Id,t.Bounds))),false);
         return new WorldSpatialSnapshot(WorldTick,_spatialStatic,MovingPlatforms.Select(p=>new WorldSpatialObject(WorldSpatialKind.MovingPlatform,p.PlatformId,p.Bounds))
             .Concat(Snapshot().Players.Where(p=>!p.IsDead).Select(p=>new WorldSpatialObject(WorldSpatialKind.Player,p.PlayerId,p.Bounds)))
-            .Concat(DynamicBodies?.Bodies.Select(b=>new WorldSpatialObject(WorldSpatialKind.DynamicBody,b.Id.LocalId,b.Bounds))??Enumerable.Empty<WorldSpatialObject>()));
+            .Concat(DynamicBodies?.Bodies.Select(b=>new WorldSpatialObject(WorldSpatialKind.DynamicBody,b.Id.LocalId,b.VisualBounds))??Enumerable.Empty<WorldSpatialObject>()));
     }
     private SpatialIndex<WorldTriggerDefinition>? _spatialTriggers;
     private IEnumerable<WorldTriggerDefinition> TriggerCandidates(Aabb bounds,int playerId)
@@ -505,6 +513,44 @@ public sealed class WorldSession
         RespawnPlayer(playerId, bounds);
     }
 
+    /// <summary>Expected user-requested respawns can be blocked by current world geometry.
+    /// Leave the world and player unchanged on obstruction. Invalid IDs and malformed
+    /// requests remain programming errors; strict administrative RespawnPlayer is unchanged.</summary>
+    public bool TryRespawnPlayer(int playerId, Aabb boundsAtCurrentWorldTime, out string reason)
+    {
+        if (!_players.ContainsKey(playerId)) throw new ArgumentOutOfRangeException(nameof(playerId));
+        if (!boundsAtCurrentWorldTime.IsValid) throw new ArgumentException("Invalid respawn bounds.", nameof(boundsAtCurrentWorldTime));
+        if (!IsRespawnClear(boundsAtCurrentWorldTime, WorldTimeSeconds, out reason)) return false;
+        RespawnPlayer(playerId, boundsAtCurrentWorldTime);
+        return true;
+    }
+
+    public bool TryRespawnPlayer(int playerId, out string reason)
+    {
+        if (!_players.TryGetValue(playerId, out PlayerState? player))
+            throw new ArgumentOutOfRangeException(nameof(playerId));
+        if (player.SpawnId is null || _definition is null)
+            throw new InvalidOperationException("Player has no authored spawn.");
+        return TryRespawnPlayer(playerId, ResolveRuntimeSpawn(player.SpawnId, WorldTimeSeconds), out reason);
+    }
+
+    private bool IsRespawnClear(Aabb bounds, double time, out string reason)
+    {
+        // Use the same character collision domain and strict overlap predicate as CreateMotor.
+        // Shaped worlds check the actual collision geometry, never the envelope.
+        foreach (var collider in UsesSurfaceLocomotion?_staticColliders:_characterStatic)
+            if (collider.CollisionShape is { } shape ? RotatedCollision.Query(RotatedShape.FromAabb(bounds),shape).Separation < -1e-7 : AabbCollisionDetector.Overlaps(bounds, collider.Bounds))
+            { reason = $"SPAWN BLOCKED BY TERRAIN {collider.Id}"; return false; }
+        foreach (var platform in UsesSurfaceLocomotion?_platforms:_characterPlatforms)
+            if (platform.Evaluate(time).CollisionShape is { } shape ? RotatedCollision.Query(RotatedShape.FromAabb(bounds),shape).Separation < -1e-7 : AabbCollisionDetector.Overlaps(bounds, platform.Evaluate(time).Bounds))
+            { reason = $"SPAWN BLOCKED BY PLATFORM {platform.Id}"; return false; }
+        foreach (var body in CharacterSolidProps())
+            if (body.Settings.RotationEnabled ? RotatedCollision.Query(RotatedShape.FromAabb(bounds),body.Shape).Separation < -1e-7 : AabbCollisionDetector.Overlaps(bounds, body.Bounds))
+            { reason = $"SPAWN BLOCKED BY BODY {body.Id.LocalId}"; return false; }
+        reason = "RESPAWNED";
+        return true;
+    }
+
     public void SetFaultSensitivity(SimulationFaultSensitivity sensitivity)
     {
         var policy = new SimulationFaultPolicy(sensitivity);
@@ -586,7 +632,8 @@ public sealed class WorldSession
         // leg is also blocked, pause again and retry after a fresh delay.
         bool canCompress=DynamicBodies is { } dynamics&&dynamics.Bodies.Any(DynamicBodyWorld.PlatformSolid)&&_platforms.Length>0;
         if(!canCompress&&_propObstructedPlatforms.Count==0)
-            return StepAttempt(commands,stateRequests,abilityRequests,motionRequests);
+            return StepAttempt(commands,stateRequests,abilityRequests,motionRequests,out _) ??
+                throw new InvalidOperationException("Unexpected platform compression with no recoverable platform.");
         long tick=WorldTick;
         var restore=new List<Action>();var stopped=new HashSet<int>();var recovering=new List<int>();
         try
@@ -603,28 +650,26 @@ public sealed class WorldSession
             if(recovering.Count>0){_platformView=null;_committedSnapshot=null;}
             while(true)
             {
-                try
+                var result=StepAttempt(commands,stateRequests,abilityRequests,motionRequests,out var blocked);
+                if(result is not null)
                 {
-                    var result=StepAttempt(commands,stateRequests,abilityRequests,motionRequests);
                     foreach(int id in recovering)_propObstructedPlatforms.Remove(id);
                     foreach(int id in stopped)_propObstructedPlatforms[id]=tick;
                     PropPlatformStops+=stopped.Count;
                     PropPlatformRecoveryAttempts+=recovering.Count;
                     return result;
                 }
-                catch(PlatformPropCompressionException ex) when(WorldTick==tick)
+                if(blocked is null||WorldTick!=tick)throw new InvalidOperationException("Invalid uncommitted compression outcome.");
+                bool progress=false;
+                foreach(int id in blocked.PlatformIds)
                 {
-                    bool progress=false;
-                    foreach(int id in ex.PlatformIds)
-                    {
-                        var path=_platforms.Single(p=>p.Id==id);
-                        if(path.IsPaused(WorldTimeSeconds)||!stopped.Add(id))continue;
-                        restore.Add(path.CapturePlaybackRollback());
-                        path.ApplyPlayback(PlatformPlaybackCommand.Pause,WorldTimeSeconds);progress=true;
-                    }
-                    if(!progress)throw;
-                    _platformView=null;_committedSnapshot=null;
+                    var path=_platforms.Single(p=>p.Id==id);
+                    if(path.IsPaused(WorldTimeSeconds)||!stopped.Add(id))continue;
+                    restore.Add(path.CapturePlaybackRollback());
+                    path.ApplyPlayback(PlatformPlaybackCommand.Pause,WorldTimeSeconds);progress=true;
                 }
+                if(!progress)throw new InvalidOperationException("Platform compression recovery made no progress; tick not committed.");
+                _platformView=null;_committedSnapshot=null;
             }
         }
         catch
@@ -633,11 +678,12 @@ public sealed class WorldSession
             throw;
         }
     }
-    private WorldStepResult StepAttempt(IReadOnlyList<WorldPlayerCommand> commands,
+    private WorldStepResult? StepAttempt(IReadOnlyList<WorldPlayerCommand> commands,
         IReadOnlyList<CharacterStateRequest> stateRequests,
         IReadOnlyList<CharacterAbilityRequest> abilityRequests,
-        IReadOnlyList<WorldMotionRequest> motionRequests)
+        IReadOnlyList<WorldMotionRequest> motionRequests, out PlatformCompression? compression)
     {
+        compression=null;
         ArgumentNullException.ThrowIfNull(motionRequests);
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(stateRequests);
@@ -806,7 +852,22 @@ public sealed class WorldSession
         var landingCandidates=new Dictionary<int,List<int>>();
         var supportPaths=new Dictionary<int,MovingPlatformTrajectory>();
         var expectedSupports=new Dictionary<int,Aabb>();
-        if(DynamicBodies is { } propWorld&&props.Length>0)
+        var predictedShapes=new Dictionary<int,RotatedShape>();
+        var shapePaths=new List<MovingPlatformTrajectory>();
+        if(UsesSurfaceLocomotion&&DynamicBodies is { } shapeWorld&&props.Length>0)
+        {
+            compression=shapeWorld.TryPreviewShapeMotion(end-start,_gravityAcceleration,_platforms,start,props.Select(p=>p.Id.LocalId),out var shapeTraces);
+            if(compression is not null)return null;
+            foreach(var prop in props)
+            {
+                foreach(var player in _players.Values)
+                    riderPairs.Add(new PhysicalBodyPair(prop.Id,new PhysicalBodyId(PhysicalBodyKind.KinematicCharacter,player.CharacterId)));
+                if(!shapeTraces.TryGetValue(prop.Id.LocalId,out var points)||points.Count<2)continue; // Staged destruction.
+                shapePaths.Add(MovingPlatformTrajectory.FromShapeTickMotion(PropColliderId(prop.Id.LocalId),points));
+                predictedShapes.Add(prop.Id.LocalId,points[^1].CollisionShape!);
+            }
+        }
+        else if(DynamicBodies is { } propWorld&&props.Length>0)
         {
             foreach(var player in _players.Values)
             {
@@ -837,7 +898,8 @@ public sealed class WorldSession
             if(previewPairs.Count>0)
             {
                 var ids=riderSupport.Values.Concat(landingCandidates.Values.SelectMany(c=>c));
-                var traces=propWorld.PreviewSupportMotion(end-start,_gravityAcceleration,LiveCharacterBounds(),_platforms,start,previewPairs,ids);
+                compression=propWorld.TryPreviewSupportMotion(end-start,_gravityAcceleration,LiveCharacterBounds(),_platforms,start,previewPairs,ids,out var traces);
+                if(compression is not null)return null;
                 foreach(var entry in traces)
                 {
                     if(entry.Value.Count<2)continue; // Destroyed during the preview.
@@ -851,6 +913,7 @@ public sealed class WorldSession
             }
         }
         var pushes=new Dictionary<int,Vector2D>();
+        var delayedPushes=new List<(int Id,Vector2D Force,Vector2D Point)>();
         void ClearPlayerContacts(PlayerState player,Vector2D position)
         {
             if (_triggerInside.TryGetValue(player.Id,out var previous))
@@ -863,6 +926,7 @@ public sealed class WorldSession
             if(newlyDead) Emit(WorldGameplayEventKind.PlayerDied,player.Id,position);
             ClearPlayerContacts(player,position);
             CharacterMovementController? respawn=life.CanAttempt(nextTick)?TryCreateSafeRespawn(player,end):null;
+            if(UsesSurfaceLocomotion&&respawn is not null&&predictedShapes.Values.Any(shape=>RotatedCollision.Query(RotatedShape.FromAabb(respawn.Bounds),shape).Separation < -1e-7))respawn=null;
             if(respawn is not null)
             {
                 Emit(WorldGameplayEventKind.PlayerRespawned,player.Id,respawn.Bounds.Center);
@@ -897,12 +961,16 @@ public sealed class WorldSession
             var movingPropIds=landingCandidates.TryGetValue(player.Id,out var candidates)
                 ?candidates.Where(supportPaths.ContainsKey).ToHashSet():new HashSet<int>();
             if(establishedSupport is int establishedId)movingPropIds.Add(establishedId);
-            if(movingPropIds.Count>0)
+            if(UsesSurfaceLocomotion)
+            {
+                motor.UseSurfaceGeometry(_staticColliders,_platforms.Concat(shapePaths).ToArray(),SurfaceMaxSlopeDegrees);
+            }
+            else if(movingPropIds.Count>0)
                 motor.UseTickMovingGeometry(CharacterGeometry(props.Where(p=>!movingPropIds.Contains(p.Id.LocalId)).ToArray()),
-                    _platforms.Concat(movingPropIds.OrderBy(id=>id).Select(id=>supportPaths[id])).ToArray(),
+                    _characterPlatforms.Concat(movingPropIds.OrderBy(id=>id).Select(id=>supportPaths[id])).ToArray(),
                     establishedSupport is int supportId?supportPaths[supportId].Id:null);
             else if(motor.HasTransientMovingGeometry)
-                motor.UseTickMovingGeometry(tickGeometry,_platforms,null);
+                motor.UseTickMovingGeometry(tickGeometry,_characterPlatforms,null);
             else
                 motor.UseTickGeometry(tickGeometry);
             BufferedJumpInput buffer = player.JumpTiming.Fork();
@@ -994,37 +1062,34 @@ public sealed class WorldSession
             bool wasGrounded = motor.IsGrounded || (player.Motor.HasTransientMovingGeometry && player.Motor.IsGrounded);
             JumpInputPlan plan = buffer.Plan(start, motor.IsGrounded, motor.IsJumping,
                 !blocked && command.JumpPressed, command.JumpReleased);
-            CharacterControlStepResult step;
-            try
-            {
-                step = motor.StepOnWorldTimeline(
+            CharacterControlStepResult step = motor.StepOnWorldTimelineOutcome(
                     start, end, blocked ? HorizontalDirection.Neutral : command.Direction,
                     plan.StartJump, command.JumpReleased || plan.ReleaseOnStart,
                     plan.AuthorizeCoyote, extraHorizontalSpeed);
-            }
-            catch (CharacterCrushException failure) when (
-                failure.Crush.Axis == CharacterCrushAxis.Horizontal &&
-                _platforms.Any(p => p.Id == failure.Crush.PushingColliderId && !p.IsPaused(start)) &&
-                props.Any(p => PropColliderId(p.Id.LocalId) == failure.Crush.OpposingColliderId &&
+            if (step.Crush is { } crushOutcome &&
+                crushOutcome.Axis == CharacterCrushAxis.Horizontal &&
+                _platforms.Any(p => p.Id == crushOutcome.PushingColliderId && !p.IsPaused(start)) &&
+                props.Any(p => PropColliderId(p.Id.LocalId) == crushOutcome.OpposingColliderId &&
                     DynamicBodyWorld.PlatformSolid(p) && p.Settings.CrushResponse == RigidBodyCrushResponse.StopPlatform))
             {
                 // A character between the authored wall and a StopPlatform
                 // prop is the same obstructed corridor as a prop/character
                 // chain in the other order. Retry the whole uncommitted tick
                 // with the offending wall paused at its last valid position.
-                var prop = props.Single(p => PropColliderId(p.Id.LocalId) == failure.Crush.OpposingColliderId);
-                throw new PlatformPropCompressionException(
-                    new[] { failure.Crush.PushingColliderId }, new[] { prop.Id.LocalId });
+                var prop = props.Single(p => PropColliderId(p.Id.LocalId) == crushOutcome.OpposingColliderId);
+                compression=new PlatformCompression(
+                    new[] { crushOutcome.PushingColliderId }, new[] { prop.Id.LocalId });
+                return null;
             }
-            catch (CharacterCrushException failure) when (
+            if (step.Crush is { } failure && (
                 CrushPolicy == WorldCrushPolicy.Death || (CrushPolicy == WorldCrushPolicy.RespawnAtNamedSpawn &&
-                player.SpawnId is not null && _definition is not null))
+                player.SpawnId is not null && _definition is not null)))
             {
                 // A physical crush is an expected gameplay outcome. Resolve a
                 // validated spawn at END time, not at the old world tick.
                 // No other player, platform or pending event is committed yet.
                 events.RemoveRange(firstPlayerEvent, events.Count - firstPlayerEvent);
-                CharacterCrushEvent crush = failure.Crush;
+                CharacterCrushEvent crush = failure;
                 Emit(WorldGameplayEventKind.PlayerCrushed, player.Id,
                     crush.BodyBounds.Center, colliderId: crush.PushingColliderId, crush: crush);
                 if(CrushPolicy==WorldCrushPolicy.Death)
@@ -1032,7 +1097,13 @@ public sealed class WorldSession
                     StageLife(player,player.Life.Die(nextTick,RespawnSettings),true,crush.BodyBounds.Center);
                     continue;
                 }
-                CharacterMovementController respawn = CreateCrushRespawn(player, end, failure);
+                CharacterMovementController? respawn = UsesSurfaceLocomotion?TryCreateSafeRespawn(player,end):CreateCrushRespawn(player,end,failure);
+                if(UsesSurfaceLocomotion&&(respawn is null||predictedShapes.Values.Any(shape=>RotatedCollision.Query(RotatedShape.FromAabb(respawn.Bounds),shape).Separation < -1e-7)))
+                {
+                    StageLife(player,player.Life.Die(nextTick,RespawnSettings),true,crush.BodyBounds.Center);
+                    continue;
+                }
+                if(respawn is null)throw new InvalidOperationException("Missing validated respawn.");
                 // Clear prior trigger membership (including wind regions) and
                 // wall edges. Destination triggers are evaluated next tick,
                 // consistently with the existing manual respawn path.
@@ -1048,6 +1119,7 @@ public sealed class WorldSession
                     new WorldPlayerMotion(), false));
                 continue;
             }
+            if (step.Crush is { } rejectedCrush) throw new CharacterCrushException(rejectedCrush);
             // The motor swept these props against their chronological motion.
             // A descending prop can vacate space that an airborne character
             // enters BEFORE making top contact. Treating the character's end
@@ -1082,6 +1154,12 @@ public sealed class WorldSession
                 int direction=(int)command.Direction;
                 foreach(var prop in props)
                 {
+                    if(UsesSurfaceLocomotion)
+                    {
+                        var contact=step.Contacts.LastOrDefault(c=>c.ColliderId==PropColliderId(prop.Id.LocalId)&&c.Normal.X*direction<-.25&&c.Point is not null);
+                        if(contact.Point is { } point)delayedPushes.Add((prop.Id.LocalId,new Vector2D(direction*CharacterPushForce,0),point));
+                        continue;
+                    }
                     var a=step.Bounds;var b=prop.Bounds;
                     if(a.Bottom>=b.Top||a.Top<=b.Bottom)continue;
                     double gap=direction>0?b.Left-a.Right:a.Left-b.Right;
@@ -1158,8 +1236,16 @@ public sealed class WorldSession
         {
             var boundaries=staged.Where(p=>!(stagedLife.TryGetValue(p.Player.Id,out var life)?life:p.Player.Life).IsDead)
                 .Select(p=>new PhysicalBodySnapshot(new(PhysicalBodyKind.KinematicCharacter,p.Player.CharacterId),p.Motor.Bounds,p.Motor.Velocity)).ToArray();
-            dynamics.Advance(end-start,_gravityAcceleration,boundaries,pushes,_platforms,start,
-                riderPairs.Count>0?riderPairs:null,expectedSupports.Count>0?expectedSupports:null);
+            compression=dynamics.TryAdvance(end-start,_gravityAcceleration,boundaries,pushes,_platforms,start,
+                riderPairs.Count>0?riderPairs:null,expectedSupports.Count>0?expectedSupports:null,predictedShapes.Count>0?predictedShapes:null);
+            if(compression is not null)return null;
+            // Bounded push is queued only after the predicted rigid-body step commits.
+            // It participates in the next tick prediction instead of invalidating this tick's support trajectory.
+            foreach(var push in delayedPushes)
+            {
+                if(!predictedShapes.ContainsKey(push.Id))continue;
+                dynamics.QueueSurfaceCharacterPush(push.Id,push.Force,push.Point);
+            }
         }
         foreach (var accepted in staged)
         {
@@ -1223,33 +1309,38 @@ public sealed class WorldSession
             : new[]{player.InitialBounds};
         foreach(var bounds in candidates)
         {
-            if(_staticColliders.Any(c=>AabbCollisionDetector.Overlaps(bounds,c.Bounds))||
-               _platforms.Any(p=>AabbCollisionDetector.Overlaps(bounds,p.Evaluate(end).Bounds))||
-               CharacterSolidProps().Any(p=>AabbCollisionDetector.Overlaps(bounds,p.Bounds)))continue;
+            if(!IsRespawnClear(bounds,end,out _))continue;
             return CreateMotor(bounds,end);
         }
         // Character/character collisions remain deferred.
         return null;
     }
 
-    private CharacterMovementController CreateCrushRespawn(PlayerState player,double end,CharacterCrushException failure)
+    private CharacterMovementController CreateCrushRespawn(PlayerState player,double end,CharacterCrushEvent failure)
         => TryCreateSafeRespawn(player,end)??throw new InvalidOperationException(
             $"No safe authored respawn for player {player.Id} at world time {end:R} " +
-            $"(checkpoint '{player.SpawnId}', initial spawn '{player.InitialSpawnId}').",failure);
+            $"(checkpoint '{player.SpawnId}', initial spawn '{player.InitialSpawnId}').",new CharacterCrushException(failure));
 
     private CharacterMovementController CreateMotor(Aabb bounds) =>
         CreateMotor(bounds, WorldTimeSeconds);
 
-    private CharacterMovementController CreateMotor(Aabb bounds, double time) => new(
+    private CharacterMovementController CreateMotor(Aabb bounds, double time)
+    {
+        if(UsesSurfaceLocomotion&&!IsRespawnClear(bounds,time,out var reason))throw new InvalidOperationException(reason);
+        var motor=new CharacterMovementController(
         bounds, CharacterGeometry(CharacterSolidProps()), _groundMotion, _airMotion,
         _jumpFlight, _gravityAcceleration,
         releaseConstraints: _releaseConstraints,
         descentConstraints: _descentConstraints,
-        movingPlatform: _platforms.FirstOrDefault(),
-        additionalMovingPlatforms: _platforms.Skip(1).ToArray(),
+        movingPlatform: _characterPlatforms.FirstOrDefault(),
+        additionalMovingPlatforms: _characterPlatforms.Skip(1).ToArray(),
         faultPolicy: _faultPolicy,
         assistancePolicy: _assistancePolicy,
         initialWorldTimeSeconds: time);
+        if(UsesSurfaceLocomotion)
+            motor.UseSurfaceGeometry(_staticColliders.Concat(CharacterSolidProps().Select(p=>StaticAabbCollider.FromShape(PropColliderId(p.Id.LocalId),p.Shape))).ToArray(),_platforms,SurfaceMaxSlopeDegrees);
+        return motor;
+    }
 
     private WorldPlayerSnapshot ToSnapshot(PlayerState player)
     {
@@ -1260,6 +1351,7 @@ public sealed class WorldSession
             motor.JumpsStarted, !dead&&player.LastJumpStarted)
         {
             Life=player.Life,
+            SurfaceSubsteps=dead?0:motor.LastSurfaceSubsteps,
             State = player.States.Snapshot,
             Motion = player.Motion.Snapshot(player.Abilities.HasPrimaryAction,
                 _groundMotion.MaximumSpeed)

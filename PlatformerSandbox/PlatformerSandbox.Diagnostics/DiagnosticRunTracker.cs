@@ -79,13 +79,20 @@ public sealed class DiagnosticRunTracker : IDisposable
         if (marker.ProcessId <= 0) return false;
         try
         {
-            using Process candidate = Process.GetProcessById(marker.ProcessId);
-            if (candidate.HasExited) return false;
+            // Absence is normal for a stale marker. Enumerate rather than calling
+            // GetProcessById, which throws ArgumentException for a missing PID.
+            Process[] processes = Process.GetProcesses();
+            try
+            {
+            Process? candidate = processes.FirstOrDefault(p => p.Id == marker.ProcessId);
+            if (candidate is null || candidate.HasExited) return false;
             // PID reuse must not obscure an unclean exit from an earlier run.
             try { return Math.Abs(candidate.StartTime.ToUniversalTime().Ticks - marker.ProcessStartUtcTicks)
                 < TimeSpan.FromSeconds(2).Ticks; }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
             { return true; } // If access denied, don't accuse a still-running game.
+            }
+            finally { foreach(Process process in processes) process.Dispose(); }
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { return false; }

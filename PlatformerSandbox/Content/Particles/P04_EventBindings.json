@@ -8,5 +8,6 @@
   "sceneAmbient": "fx.sceneMotes",
   "uiConfirm": "fx.uiSelect",
   "uiBack": "fx.uiSelect",
-  "uiNavigate": "fx.uiNavigate"
+  "uiNavigate": "fx.uiNavigate",
+  "playerDied": "fx.death"
 }

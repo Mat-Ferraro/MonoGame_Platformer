@@ -122,8 +122,14 @@ public sealed class ParticleEffectPresenter
         switch (e.Kind)
         {
             case WorldGameplayEventKind.PlayerRemoved:
+                ClearPlayer(e.PlayerId);
+                break;
             case WorldGameplayEventKind.PlayerDied:
                 ClearPlayer(e.PlayerId);
+                // Fixed world-space death burst, independent of the dead player
+                // and of subsequent respawn cleanup (including immediate mode).
+                if(!string.IsNullOrEmpty(_bindings.PlayerDied))
+                    _scene.TryPlay(_bindings.PlayerDied,e.Position,out _);
                 break;
             case WorldGameplayEventKind.PlayerRespawned:
                 ClearPlayer(e.PlayerId);

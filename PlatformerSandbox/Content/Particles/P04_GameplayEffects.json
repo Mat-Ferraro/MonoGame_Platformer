@@ -808,6 +808,54 @@
         "b": 1,
         "a": 0
       }
+    },
+    {
+      "id": "p04.deathFragments",
+      "burstCount": 24,
+      "maxSpawnsPerUpdate": 32,
+      "shape": "Disk",
+      "spawnRadius": 0.15,
+      "lifetimeSeconds": {
+        "min": 0.3,
+        "max": 0.8
+      },
+      "speed": {
+        "min": 1.2,
+        "max": 6.0
+      },
+      "directionRadians": {
+        "min": 0,
+        "max": 6.283185307179586
+      },
+      "accelerationY": -5,
+      "rotationRadians": {
+        "min": -3.14,
+        "max": 3.14
+      },
+      "angularVelocityRadiansPerSecond": {
+        "min": -4,
+        "max": 4
+      },
+      "startSize": {
+        "min": 0.12,
+        "max": 0.25
+      },
+      "endSize": {
+        "min": 0,
+        "max": 0.03
+      },
+      "startColor": {
+        "r": 0.98,
+        "g": 0.4,
+        "b": 0.22,
+        "a": 1
+      },
+      "endColor": {
+        "r": 0.8,
+        "g": 0.15,
+        "b": 0.08,
+        "a": 0
+      }
     }
   ],
   "effects": [
@@ -1163,6 +1211,29 @@
           "blend": "Alpha",
           "space": "World",
           "capacity": 120
+        }
+      ]
+    },
+    {
+      "id": "fx.death",
+      "parts": [
+        {
+          "emitterId": "p04.deathFragments",
+          "layer": "Foreground",
+          "sprite": "Spark",
+          "blend": "Additive",
+          "space": "World",
+          "capacity": 32,
+          "anchor": "Fixed"
+        },
+        {
+          "emitterId": "p03.dustSpecks",
+          "layer": "World",
+          "sprite": "SoftDisc",
+          "blend": "Alpha",
+          "space": "World",
+          "capacity": 24,
+          "anchor": "Fixed"
         }
       ]
     }

@@ -117,7 +117,7 @@ public sealed class PB01FoundationTests
         var integrated=Prepare(GameLevelIds.EngineIntegrationLab);
         Assert.Equal(3,feature.Imported.World.MovingPlatformTrajectories.Count);
         Assert.Equal(3072,feature.Imported.WidthPx);
-        Assert.Equal(2,integrated.Imported.World.MovingPlatformTrajectories.Count);
+        Assert.Equal(3,integrated.Imported.World.MovingPlatformTrajectories.Count);
         Assert.NotEmpty(integrated.Imported.World.Triggers);
         Assert.NotEmpty(integrated.Connected.WindRegions);
         Assert.Empty(integrated.Connected.Exits);
@@ -262,7 +262,7 @@ public sealed class PB01FoundationTests
         // The legacy-equivalence contract applies when character/prop and platform/prop collisions are disabled.
         foreach(var w in new[]{a,b})foreach(var body in w.DynamicBodies!.Bodies)
             w.DynamicBodies.Configure(body.Id.LocalId,body.Definition.MaterialId,body.Definition.MassOverride,
-                body.Settings with {Filter=new(BodyCollisionLayer.Dynamic,body.Settings.Filter.Mask&~(BodyCollisionLayer.Character|BodyCollisionLayer.Platform))});
+                body.Settings with {Filter=new(body.Settings.Filter.Category,body.Settings.Filter.Mask&~(BodyCollisionLayer.Character|BodyCollisionLayer.Platform))});
         var old=WorldPhysicalBodyView.Capture(a);var original=old.Bodies.Where(x=>x.Id.Kind==PhysicalBodyKind.Dynamic).ToArray();Assert.NotEmpty(original);
         var mode=SpatialQueryPolicy.Current;int ticks=Environment.GetEnvironmentVariable("PS_PB01_TIER")=="full"?3600:600;
         long start=Stopwatch.GetTimestamp();

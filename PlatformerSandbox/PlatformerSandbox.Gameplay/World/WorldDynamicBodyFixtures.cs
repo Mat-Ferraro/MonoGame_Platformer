@@ -28,8 +28,23 @@ public sealed class WorldDynamicBodyFixtures
         public double BounceThreshold { get; init; }=.5;
         public double VelocityX { get; init; }
         public double VelocityY { get; init; }
-        public void AddTo(DynamicBodyWorld world)=>world.Add(new(new(PhysicalBodyKind.Dynamic,Id),new(HalfWidth,HalfHeight),Material,Mass),
-            new DynamicBodySettings {GravityScale=GravityScale,MaxSpeed=MaxSpeed,CrushResponse=CrushResponse,BounceThreshold=BounceThreshold,Filter=new(BodyCollisionLayer.Dynamic,CollisionMask)},new(X,Y),new(VelocityX,VelocityY));
+        public bool RotationEnabled { get; init; }
+        public bool ShapeCharacterCoupling { get; init; }
+        public bool AllowSleep { get; init; }
+        /// <summary>Opt a rotation-locked box into the shared angular contact lane.
+        /// The CollisionMask must explicitly consent to AngularDynamic; locked boxes may also consent to Character.</summary>
+        public bool UseAngularContacts { get; init; }
+        public double Angle { get; init; }
+        public double AngularVelocity { get; init; }
+        public RotatedShapeKind ShapeKind { get; init; }
+        public double[][]? Vertices { get; init; }
+        public double AngularDamping { get; init; }
+        public void AddTo(DynamicBodyWorld world)
+        {
+            ConvexPolygon? hull=Vertices is null?null:new ConvexPolygon(Vertices.Select(v=>v.Length==2?new Vector2D(v[0],v[1]):throw new ArgumentException("Polygon vertex requires X,Y.")));
+            world.Add(new(new(PhysicalBodyKind.Dynamic,Id),hull?.HalfExtents??new(HalfWidth,HalfHeight),Material,Mass),
+                new DynamicBodySettings {GravityScale=GravityScale,MaxSpeed=MaxSpeed,CrushResponse=CrushResponse,BounceThreshold=BounceThreshold,Filter=new((UseAngularContacts||RotationEnabled&&CollisionMask!=BodyCollisionLayer.None)?BodyCollisionLayer.AngularDynamic:BodyCollisionLayer.Dynamic,CollisionMask),ShapeKind=ShapeKind,Polygon=hull,RotationEnabled=RotationEnabled,ShapeCharacterCoupling=ShapeCharacterCoupling,AllowSleep=AllowSleep,AngularDamping=AngularDamping},new(X,Y),new(VelocityX,VelocityY),Angle,AngularVelocity);
+        }
     }
     public static WorldDynamicBodyFixtures FromJson(string json)
     {

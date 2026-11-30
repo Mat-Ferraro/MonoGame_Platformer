@@ -41,7 +41,7 @@ public sealed class P04GameplayParticlePresenterTests
         [
             Effect("fx.jump", "burst"), Effect("fx.landing", "burst"),
             Effect("fx.wall", "burst"), Effect("fx.dash", "flow", follow: true),
-            Effect("fx.respawn", "burst"), Effect("fx.sceneMotes", "flow", follow: true),
+            Effect("fx.respawn", "burst"), Effect("fx.death", "burst"), Effect("fx.sceneMotes", "flow", follow: true),
             Effect("fx.uiSelect", "burst", ui: true),
             Effect("fx.uiNavigate", "burst", ui: true)
         ]);
@@ -51,7 +51,7 @@ public sealed class P04GameplayParticlePresenterTests
     {
         Version = 1, JumpStarted = "fx.jump", Landed = "fx.landing",
         WallHit = "fx.wall", PulseActivated = "fx.dash",
-        PlayerRespawned = "fx.respawn", SceneAmbient = "fx.sceneMotes",
+        PlayerDied = "fx.death", PlayerRespawned = "fx.respawn", SceneAmbient = "fx.sceneMotes",
         UiConfirm = "fx.uiSelect", UiBack = "fx.uiSelect",
         UiNavigate = "fx.uiNavigate"
     };
@@ -163,6 +163,23 @@ public sealed class P04GameplayParticlePresenterTests
         Assert.Contains(presenter.WorldInstances, x => x.Definition.Id == "fx.respawn");
         presenter.Present(Event(WorldGameplayEventKind.PlayerRemoved, 4, playerId: 2));
         Assert.DoesNotContain(two, presenter.WorldInstances);
+    }
+
+    [Fact]
+    public void CommittedDeathBurstIsDeduplicatedAndSurvivesRespawnCleanup()
+    {
+        var presenter=Presenter();
+        presenter.Present(Event(WorldGameplayEventKind.JumpStarted,1));
+        presenter.Present(Event(WorldGameplayEventKind.PlayerCrushed,2));
+        Assert.Single(presenter.WorldInstances);
+        var death=Event(WorldGameplayEventKind.PlayerDied,3);
+        presenter.Present(death);presenter.Present(death);
+        var burst=Assert.Single(presenter.WorldInstances);
+        Assert.Equal("fx.death",burst.Definition.Id);
+        presenter.Present(Event(WorldGameplayEventKind.PlayerRespawned,4));
+        Assert.Contains(burst,presenter.WorldInstances);
+        Assert.Contains(presenter.WorldInstances,e=>e.Definition.Id=="fx.respawn");
+        presenter.LeaveWorld();Assert.Empty(presenter.WorldInstances);
     }
 
     [Fact]
@@ -301,6 +318,7 @@ public sealed class P04GameplayParticlePresenterTests
         var bindings = ParticleGameplayBindings.FromJson(File.ReadAllText(
             Path.Combine(folder, "P04_EventBindings.json")), catalog);
         Assert.Equal("fx.dash", bindings.PulseActivated);
+        Assert.Equal("fx.death",bindings.PlayerDied);
         Assert.True(catalog.Count >= 10);
         Assert.Equal(ParticleCoordinateSpace.Screen,
             catalog.Get(bindings.UiConfirm).Parts![0].Space);

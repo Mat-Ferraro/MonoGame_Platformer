@@ -8,4 +8,7 @@ public readonly record struct CharacterControlContact(
     double TimeWithinStepSeconds,
     Vector2D Normal,
     Vector2D IncomingVelocity,
-    Vector2D OutgoingVelocity);
+    Vector2D OutgoingVelocity)
+{
+    public Vector2D? Point { get; init; }
+}

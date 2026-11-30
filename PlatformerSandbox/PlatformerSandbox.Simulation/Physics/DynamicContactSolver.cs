@@ -22,7 +22,7 @@ internal static class DynamicContactSolver
     }
     private readonly record struct Hit(int A,int B,int Terrain,double Time,Vector2D Normal);
     private readonly record struct Constraint(int Lower,int Upper,bool X);
-    internal sealed record Result(SortedDictionary<int,DynamicBodyState> Bodies,long Sweeps,long Contacts,long Pairs,int LargestIsland,long CharacterImpacts,long PlatformImpacts,long EventIterations);
+    internal sealed record Result(SortedDictionary<int,DynamicBodyState> Bodies,long Sweeps,long Contacts,long Pairs,int LargestIsland,long CharacterImpacts,long PlatformImpacts,long EventIterations,PlatformCompression? Compression=null);
     private static double Dot(Vector2D a,Vector2D b)=>a.X*b.X+a.Y*b.Y;
     internal static Result Advance(IEnumerable<DynamicBodyState> states,IReadOnlyList<StaticAabbCollider> terrain,
         PhysicsMaterialCatalog materials,Func<int,string> surface,Func<DynamicBodyState,StaticAabbCollider,bool> solid,
@@ -276,7 +276,7 @@ internal static class DynamicContactSolver
                         .Where(id=>id.Kind==PhysicalBodyKind.KinematicPlatform&&prescribed[id]!=Vector2D.Zero).Select(id=>id.LocalId).Distinct().OrderBy(id=>id).ToArray();
                     if(moving.Length==0)throw new InvalidOperationException("Incompatible prescribed contact constraints.");
                     var participants=relevant.Select(c=>c.Body.LocalId).Distinct().OrderBy(id=>id).ToArray();
-                    throw new PlatformPropCompressionException(moving,participants);
+                    return new(new(),0,0,0,0,0,0,0,new PlatformCompression(moving,participants));
                 }
             }
             // Simultaneous terrain contacts also need a material response. Otherwise

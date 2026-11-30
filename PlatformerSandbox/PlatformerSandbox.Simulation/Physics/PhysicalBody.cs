@@ -65,16 +65,21 @@ public sealed record PhysicalBodyDefinition
 /// <summary>Detached committed body data; never a writable transform or motion request.</summary>
 public readonly record struct PhysicalBodySnapshot
 {
-    public PhysicalBodySnapshot(PhysicalBodyId id, Aabb bounds, Vector2D velocity)
+    public PhysicalBodySnapshot(PhysicalBodyId id, Aabb bounds, Vector2D velocity, double angle=0, double angularVelocity=0)
     {
         if (!id.IsValid || !bounds.IsValid) throw new ArgumentException("Invalid body snapshot.");
         if (id.Kind == PhysicalBodyKind.Static && velocity != Vector2D.Zero)
             throw new ArgumentException("Static bodies must be stationary.", nameof(velocity));
-        Id = id; Bounds = bounds; Velocity = velocity;
+        if (!double.IsFinite(angle)||!double.IsFinite(angularVelocity)||
+            (id.Kind!=PhysicalBodyKind.Dynamic&&(angle!=0||angularVelocity!=0)))
+            throw new ArgumentException("Invalid angular snapshot.");
+        Id = id; Bounds = bounds; Velocity = velocity; Angle=angle; AngularVelocity=angularVelocity;
     }
     public PhysicalBodyId Id { get; }
     public Aabb Bounds { get; }
     public Vector2D Velocity { get; }
+    public double Angle { get; }
+    public double AngularVelocity { get; }
     public MotionAuthority Authority => Id.Authority;
 }
 

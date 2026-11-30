@@ -46,15 +46,19 @@ public sealed class PB01CloseoutTests
         foreach (var body in bodies)
         {
             Assert.True(body.Bounds.IsValid && double.IsFinite(body.Velocity.X) && double.IsFinite(body.Velocity.Y),context);
+            if(!body.Settings.RotationEnabled)Assert.Equal(default(AngularMotion),body.Angular);
             foreach (var terrain in world.StaticColliders)
                 if (body.Settings.Filter.Allows(BodyCollisionFilter.Terrain) && !d.IsExcluded(body.Id.LocalId,terrain.Id))
-                    Separated(body.Bounds,terrain.Bounds,$"{context}: prop {body.Id.LocalId}, terrain {terrain.Id}");
+                    if(body.Settings.AngularContacts) Assert.True(RotatedCollision.Query(body.Shape,RotatedShape.FromAabb(terrain.Bounds)).Separation>=-1e-5,context);
+                    else Separated(body.Bounds,terrain.Bounds,$"{context}: prop {body.Id.LocalId}, terrain {terrain.Id}");
             if (DynamicBodyWorld.PlatformSolid(body)) foreach (var platform in platforms)
-                Separated(body.Bounds,platform.Bounds,$"{context}: prop {body.Id.LocalId}, platform {platform.PlatformId}");
+                if(body.Settings.AngularContacts) Assert.True(RotatedCollision.Query(body.Shape,RotatedShape.FromAabb(platform.Bounds)).Separation>=-1e-5,context);
+                else Separated(body.Bounds,platform.Bounds,$"{context}: prop {body.Id.LocalId}, platform {platform.PlatformId}");
         }
         for (int i=0;i<bodies.Count;i++) for (int j=i+1;j<bodies.Count;j++)
             if (bodies[i].Settings.Filter.Allows(bodies[j].Settings.Filter) && !d.IsBodyPairExcluded(bodies[i].Id.LocalId,bodies[j].Id.LocalId))
-                Separated(bodies[i].Bounds,bodies[j].Bounds,$"{context}: props {bodies[i].Id.LocalId}/{bodies[j].Id.LocalId}");
+                if(bodies[i].Settings.AngularContacts) Assert.True(RotatedCollision.Query(bodies[i].Shape,bodies[j].Shape).Separation>=-1e-5,context);
+                else Separated(bodies[i].Bounds,bodies[j].Bounds,$"{context}: props {bodies[i].Id.LocalId}/{bodies[j].Id.LocalId}");
         foreach (var player in result.Players.Where(p=>!p.IsDead))
         {
             Assert.True(player.Bounds.IsValid && double.IsFinite(player.Velocity.X) && double.IsFinite(player.Velocity.Y),context);

@@ -203,6 +203,7 @@ public sealed partial class Game1 : Game
     private int _windSelection; // 0 off, 1 left 75%, 2 right 75%
 
     private string _latestStateFeedback = "NONE";
+    private string _respawnNotice = "";
     private string _latestAbilityFeedback = "NONE";
     private readonly List<WorldGameplayEvent> _recentWorldEvents = new(8);
     private readonly SceneFlowSmokeRunner _sceneFlowSmoke = new();
@@ -986,7 +987,10 @@ public sealed partial class Game1 : Game
         if (_worldClockTest is not null && JustPressed(keys, Keys.F1))
             _flow.RequestPlay(_motionLabMode
                 ? GameLevelIds.SharedWorld : GameLevelIds.MotionLab);
-        if (_worldClockTest is not null && JustPressed(keys, Keys.T))
+        // Physics lab R uses the same transactional scene restart as T and
+        // the visible reset button. Never respawn into the previous fixture state.
+        if (_worldClockTest is not null && (JustPressed(keys, Keys.T) ||
+            (GameLevelIds.ResetRestartsLevel(_ldtkLevel?.World.LevelId) && JustPressed(keys, Keys.R))))
             _flow.RequestRestart();
         // Lighting chords must not double as developer level-switch digits.
         // Route and LDtk shortcuts respond to *plain* 1/2/3 only.
@@ -1163,7 +1167,7 @@ public sealed partial class Game1 : Game
             (JustPressed(keys, Keys.OemPlus) || JustPressed(keys, Keys.Add)))
             AdjustParameter(1);
 
-        if (JustPressed(keys, Keys.R))
+        if (JustPressed(keys, Keys.R) && !GameLevelIds.ResetRestartsLevel(_ldtkLevel?.World.LevelId))
         {
             if (_worldClockTest is WorldSession world)
             {
@@ -1173,10 +1177,10 @@ public sealed partial class Game1 : Game
                     if (life.Mode == WorldRespawnMode.Manual && life.RespawnAllowed) world.RequestPlayerRespawn(1);
                 }
                 else if (_authoredWorldMode || _motionLabMode || _routeLabMode || _ldtkLevelMode)
-                    world.RespawnPlayer(1);
+                    world.TryRespawnPlayer(1, out _respawnNotice);
                 else
-                    world.RespawnPlayer(SharedWorldClockGym.FirstPlayerId,
-                        SharedWorldClockGym.SpawnBounds(world, SharedWorldClockGym.FirstPlayerId));
+                    world.TryRespawnPlayer(SharedWorldClockGym.FirstPlayerId,
+                        SharedWorldClockGym.SpawnBounds(world, SharedWorldClockGym.FirstPlayerId), out _respawnNotice);
             }
             else
                 _gym.Reset();
@@ -1190,10 +1194,10 @@ public sealed partial class Game1 : Game
                 if (life.Mode == WorldRespawnMode.Manual && life.RespawnAllowed) testWorld.RequestPlayerRespawn(2);
             }
             else if (_authoredWorldMode || _motionLabMode || _routeLabMode)
-                testWorld.RespawnPlayer(2);
+                testWorld.TryRespawnPlayer(2, out _respawnNotice);
             else
-                testWorld.RespawnPlayer(SharedWorldClockGym.SecondPlayerId,
-                    SharedWorldClockGym.SpawnBounds(testWorld, SharedWorldClockGym.SecondPlayerId));
+                testWorld.TryRespawnPlayer(SharedWorldClockGym.SecondPlayerId,
+                    SharedWorldClockGym.SpawnBounds(testWorld, SharedWorldClockGym.SecondPlayerId), out _respawnNotice);
         }
         if (_worldClockTest is not null && JustPressed(keys, Keys.F3))
         {
@@ -2683,6 +2687,7 @@ public sealed partial class Game1 : Game
         _recentWorldEvents.Clear();
         _latestStateFeedback = "NONE";
         _latestAbilityFeedback = "NONE";
+        _respawnNotice = "";
         _worldP1Respawns = 0;
         _worldP2Respawns = 0;
         _requestTestEnabled = false;
@@ -3155,7 +3160,7 @@ public sealed partial class Game1 : Game
                             "Automatic case: "+Environment.GetEnvironmentVariable("PS_PO_AUTO_CASE"),
                             "Warmup frames: "+warmup,"Recorded frames: "+_phase21Benchmark.Count,
                             "PB tick benchmark: "+PbTickBenchmark,"PB warmup start tick: "+(_pbWarmupStartTick??0),
-                            "PB workload version: 7", "PB measured platform commands: "+_pbMeasuredPlaybackRequests,
+                            "PB workload version: 13", "PB measured platform commands: "+_pbMeasuredPlaybackRequests,
                             "PB measured deaths: "+_pbMeasuredDeaths,"PB measured respawns: "+_pbMeasuredRespawns,
                             "PB dynamic bodies: "+(_worldClockTest?.DynamicBodies?.Bodies.Count??0),
                             "PB dynamic sweeps: "+((_worldClockTest?.DynamicBodies?.Metrics.Sweeps??0)-_pbStartSweeps),
@@ -3734,7 +3739,7 @@ public sealed partial class Game1 : Game
                 "ESC OR PAD B: BACK",
                 "P OR PAD START: PAUSE RESUME",
                 "TITLE: SELECT LEVEL, THEN CHOOSE SCENE",
-                "IN GAME: P PAUSE  T RESTART  R RESPAWN",
+                "P PAUSE  T RESTART  R RESPAWN (PHYSICS LABS: R RESTART)",
                 "LDTK: CLICK LAB PANEL OR DEV TOOLS"
             ];
             for (int i = 0; i < help.Length; i++)
@@ -4205,7 +4210,10 @@ public sealed partial class Game1 : Game
                     $"tick={world.WorldTick} players={world.PlayerCount} " +
                     $"colliders={_ldtkLevel?.ColliderCount} " +
                     $"visualTiles={_ldtkVisuals?.Definition.TileCount ?? 0} | " +
-                    (InteractiveLab ? "A/D Space R Respawn Esc Menu | Lab panel" : "A/D Space R Respawn T Reload P Pause | Click DEV TOOLS");
+                    (GameLevelIds.ResetRestartsLevel(_ldtkLevel?.World.LevelId)
+                        ? "A/D Space R/T Restart Esc Menu | Lab panel"
+                        : InteractiveLab ? "A/D Space R Respawn Esc Menu | Lab panel" : "A/D Space R Respawn T Reload P Pause | Click DEV TOOLS") +
+                    (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
                 return;
             }
             if (_routeLabMode)
@@ -4214,7 +4222,7 @@ public sealed partial class Game1 : Game
                     $"PlatformerSandbox | ROUTES {_flow.Scenes.ActiveDestination?.LevelId}/" +
                     $"{_flow.Scenes.ActiveDestination?.EntranceId} session={_gameplaySession?.SessionId} " +
                     $"entry={_gameplaySession?.LevelEntryCount} tick={world.WorldTick} " +
-                    "P1 A/D Space P2 J/L I | R/U Respawn T Restart 1/2 Exits F9 SM Smoke";
+                    "P1 A/D Space P2 J/L I | R/U Respawn T Restart 1/2 Exits F9 SM Smoke" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
                 return;
             }
             if (_motionLabMode)
@@ -4222,7 +4230,7 @@ public sealed partial class Game1 : Game
                 Window.Title =
                     $"PlatformerSandbox | MOTION LAB | tick={world.WorldTick} " +
                     $"wind={world.GetPlayerMotion(1).EnvironmentVelocityX:F2} | " +
-                    "F1 EXIT Q WIND E KNOCKBACK B PULSE DASH R RESPAWN";
+                    "F1 EXIT Q WIND E KNOCKBACK B PULSE DASH R RESPAWN" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
                 return;
             }
             if (_authoredWorldMode)
@@ -4233,7 +4241,7 @@ public sealed partial class Game1 : Game
                     $"P1 spawn={world.GetPlayerSlot(1).SpawnId} " +
                     $"P1 source={world.GetPlayerSlot(1).InputSourceId} | " +
                     "F4 Exit F2 Mode R/U Respawn T Restart N Join M Leave V Spawn " +
-                    "B/G/H/K P1 Abilities Y P2 Pulse F3 Events";
+                    "B/G/H/K P1 Abilities Y P2 Pulse F3 Events" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
                 return;
             }
             // Only the dedicated shared-world fixture requires both players.
@@ -4246,7 +4254,7 @@ public sealed partial class Game1 : Game
                 $"P2 x={p2.Bounds.Left:F2} support={p2.MovingSupportId} | " +
                 "F4 Exit  R P1 Respawn  U P2 Respawn  T Restart World " +
                 "J/L P2 Move I P2 Jump P Pause F8 Device " +
-                "B/G/H/K P1 Abilities Y P2 Pulse";
+                "B/G/H/K P1 Abilities Y P2 Pulse" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
             return;
         }
         var v = _gym.PlayerVelocity;

@@ -30,10 +30,6 @@ public static class GameLevelMenuCatalog
         {
             new("PLAY / CONNECTED CAVERN", GameUiCommand.PlaySelectedLevel,
                 new SceneDestination(GameLevelIds.LdtkConnectedA)),
-            new("TEST / MATERIAL SHOWCASE", GameUiCommand.PlaySelectedLevel,
-                new SceneDestination(GameLevelIds.MaterialShowcaseTest)),
-            new("TEST / LIGHT TYPES SHOWCASE", GameUiCommand.PlaySelectedLevel,
-                new SceneDestination(GameLevelIds.LightTypesLab)),
             new("ENGINE PERFORMANCE LAB", GameUiCommand.PlaySelectedLevel,
                 new SceneDestination(GameLevelIds.LightingPerformanceLab)),
             new("TEST / LIGHTING QUALITY LAB", GameUiCommand.PlaySelectedLevel,
@@ -42,6 +38,10 @@ public static class GameLevelMenuCatalog
                 new SceneDestination(GameLevelIds.EngineScalabilityLab)),
             new("TEST / PHYSICS INTERACTION LAB", GameUiCommand.PlaySelectedLevel,
                 new SceneDestination(GameLevelIds.PhysicsInteractionLab)),
+            new("TEST / ROTATION LAB", GameUiCommand.PlaySelectedLevel,
+                new SceneDestination(GameLevelIds.RotationLab)),
+            new("TEST / SURFACE INTERACTION LAB", GameUiCommand.PlaySelectedLevel,
+                new SceneDestination(GameLevelIds.SurfaceInteractionLab)),
             new("ENGINE INTEGRATION LAB", GameUiCommand.PlaySelectedLevel,
                 new SceneDestination(GameLevelIds.EngineIntegrationLab)),
             new("TEST / MOVEMENT GYM", GameUiCommand.PlaySelectedLevel,
@@ -50,11 +50,11 @@ public static class GameLevelMenuCatalog
 
     public static IReadOnlyList<GameUiMenuItem> Items => _items;
     public static bool IsLegacy(GameUiMenuItem item) => item.Destination?.LevelId is
-        GameLevelIds.LightingIntegrationTest or GameLevelIds.EmissiveLightingLab or GameLevelIds.Phase21LightingLab or GameLevelIds.LightingBasics;
+        GameLevelIds.LightingIntegrationTest or GameLevelIds.EmissiveLightingLab or GameLevelIds.Phase21LightingLab or GameLevelIds.LightingBasics or GameLevelIds.MaterialShowcaseTest or GameLevelIds.LightTypesLab;
     public static IReadOnlyList<GameUiMenuItem> Primary(IReadOnlyList<GameUiMenuItem> entries)
     {
         string[] order = { GameLevelIds.LdtkConnectedA, GameLevelIds.LightingPerformanceLab, GameLevelIds.LightingQualityLab,
-            GameLevelIds.EngineScalabilityLab, GameLevelIds.PhysicsInteractionLab, GameLevelIds.EngineIntegrationLab, GameLevelIds.MovementGym, GameLevelIds.MaterialShowcaseTest, GameLevelIds.LightTypesLab };
+            GameLevelIds.EngineScalabilityLab, GameLevelIds.PhysicsInteractionLab, GameLevelIds.RotationLab, GameLevelIds.SurfaceInteractionLab, GameLevelIds.EngineIntegrationLab, GameLevelIds.MovementGym };
         var items = entries.Where(x => !IsLegacy(x)).OrderBy(x => Array.IndexOf(order,x.Destination?.LevelId)).ToList();
         // Retired labs remain direct-launchable for regression coverage, never listed here.
         items.Add(new("BACK", GameUiCommand.Back));

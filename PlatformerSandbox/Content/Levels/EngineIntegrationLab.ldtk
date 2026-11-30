@@ -11842,6 +11842,64 @@
               ],
               "__worldX": 2438,
               "__worldY": 578
+            },
+            {
+              "__identifier": "MovingPlatform",
+              "__grid": [
+                128,
+                39
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [],
+              "__tile": null,
+              "__smartColor": "#B8A4F1",
+              "iid": "64de6882-70dd-5121-a288-30a77a595f4c",
+              "width": 128,
+              "height": 16,
+              "defUid": 305,
+              "px": [
+                2048,
+                624
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "ColliderId",
+                  "__type": "Int",
+                  "__value": 8003,
+                  "__tile": null,
+                  "defUid": 4050,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityX",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4051,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityY",
+                  "__type": "Float",
+                  "__value": 3,
+                  "__tile": null,
+                  "defUid": 4052,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "TravelSeconds",
+                  "__type": "Float",
+                  "__value": 2,
+                  "__tile": null,
+                  "defUid": 4053,
+                  "realEditorValues": []
+                }
+              ],
+              "__worldX": 2048,
+              "__worldY": 624
             }
           ]
         },
