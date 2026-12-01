@@ -21,7 +21,7 @@ for i,flag in enumerate(('ReuseGeometry','ReuseLayerFields','PruneAreaSamples','
     assert f'{flag} = PerfEnabled({1<<i});' in source and f'public bool {flag}' in renderer
 assert 'IsPerformanceLab' in source and 'LIGHTING_PERFORMANCE_LAB' in (root/'PlatformerSandbox.Gameplay/GameFlow/GameSceneCoordinator.cs').read_text()
 assert 'LIGHTING / PERFORMANCE LAB' in (root/'PlatformerSandbox.Gameplay/GameFlow/GameUiNavigation.cs').read_text()
-assert 'IsFixedTimeStep = true' in source
+assert 'IsFixedTimeStep = false' in source and 'FixedTickScheduler' in source
 # Test the actual CSV writer schema against the analysis script with a complete synthetic sweep.
 header=re.search(r'File.WriteAllLines\(Path.Combine\(folder,name\),new\[\]\{"([^\"]+)"\}',source).group(1).split(',')
 with tempfile.TemporaryDirectory() as t:

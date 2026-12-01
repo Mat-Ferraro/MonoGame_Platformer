@@ -164,6 +164,7 @@ public sealed class SteerableJumpMotor
     public double FlightElapsedSeconds => _flightElapsedSeconds;
     public bool IsGrounded => _grounded;
     public bool IsEarlyReleased => _flight.IsEarlyReleased;
+    internal double RealizedExternalHorizontalSpeed => _externalHorizontalSpeed;
 
     /// <summary>
     /// Copy the mutable jump progress before a parent-controller update.
@@ -223,6 +224,11 @@ public sealed class SteerableJumpMotor
             _velocity.Y);
         if (!double.IsFinite(velocity.X))
             throw new OverflowException("Combined airborne motion is not finite.");
+        // At a blocked segment the combined X velocity contains only the
+        // wall carrier, not requested external transport. When the wall is
+        // released, add the currently requested contribution exactly once.
+        // Never interpret the missing contribution as personal velocity.
+        double realizedExternal = externalHorizontalSpeed;
         double flightTime = _flightElapsedSeconds;
         JumpFlightTrajectory flight = _flight;
 
@@ -325,7 +331,10 @@ public sealed class SteerableJumpMotor
                         correction.PlatformId, elapsed, correction.Normal,
                         velocityBeforeRecovery, velocity));
                     if (correction.Normal.X != 0.0)
+                    {
                         blockedDirection = correction.Normal.X < 0.0 ? 1 : -1;
+                        realizedExternal = 0.0;
+                    }
                     else
                     {
                         verticalReference = false;
@@ -360,7 +369,15 @@ public sealed class SteerableJumpMotor
                         break;
                     }
             if (blocked)
+            {
                 velocity = new Vector2D(carrierX, velocity.Y);
+                realizedExternal = 0.0;
+            }
+            else if (realizedExternal != externalHorizontalSpeed)
+            {
+                velocity = new Vector2D(velocity.X + externalHorizontalSpeed - realizedExternal, velocity.Y);
+                realizedExternal = externalHorizontalSpeed;
+            }
 
             HorizontalMotionTrajectory horizontal = blocked
                 ? new HorizontalMotionTrajectory(0.0, carrierX, 0.0,
@@ -732,6 +749,7 @@ public sealed class SteerableJumpMotor
                             // when both horizontal sides are constrained.
                             if (blockedDirection == 0 || (int)direction == towardWall)
                                 blockedDirection = towardWall;
+                            realizedExternal = 0.0;
                         }
                     }
                     else
@@ -785,7 +803,10 @@ public sealed class SteerableJumpMotor
                 int towardWall = hit.Value.Normal.X < 0.0 ? 1 : -1;
                 if (onMoving || (int)direction == towardWall ||
                     Math.Sign(externalHorizontalSpeed) == towardWall)
+                {
                     blockedDirection = towardWall;
+                    realizedExternal = 0.0;
+                }
             }
             else
             {
@@ -823,7 +844,7 @@ public sealed class SteerableJumpMotor
         // Commit only after all calculations and contacts have succeeded.
         _bounds = bounds;
         _velocity = velocity;
-        _externalHorizontalSpeed = externalHorizontalSpeed;
+        _externalHorizontalSpeed = realizedExternal;
         _flightElapsedSeconds = flightTime;
         _referenceVertical = verticalReference;
         _flight = flight;

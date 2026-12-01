@@ -170,7 +170,7 @@ class PB01ToolTests(unittest.TestCase):
     def test_absolute_tick_window_and_exercised_workload(self):
         c=bench.pb01_baseline_plan('quick')[0]
         m={'PB measurement start tick':'180','PB measurement end tick':'480','PB warmup start tick':'23',
-           'PB tick benchmark':'True','PB workload version':'13','PB committed coupled event iterations':'3','PB platform recovery attempts':'0','PB platform prop contacts':'1','PB prop pair impacts':'1','PB measured platform commands':'5',
+           'PB tick benchmark':'True','PB workload version':'14','PB committed coupled event iterations':'3','PB platform recovery attempts':'0','PB platform prop contacts':'1','PB prop pair impacts':'1','PB measured platform commands':'5',
            'PB measured deaths':'1','PB measured respawns':'1'}
         self.assertEqual(300,bench.validate_pb_tick_window(c,m))
         self.assertEqual('1',bench.environment(c,Path('capture'))['PS_PB01_PLATFORM_SCRIPT'])

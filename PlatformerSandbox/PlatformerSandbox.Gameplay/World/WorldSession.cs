@@ -125,7 +125,7 @@ public sealed class WorldSession
         HorizontalMotionProfile airMotion,
         JumpFlightTrajectory jumpFlight,
         double gravityAcceleration,
-        double fixedStepSeconds = 1.0 / 60.0,
+        double fixedStepSeconds = FixedTickScheduler.FixedStepSeconds,
         long initialWorldTick = 0,
         JumpReleaseConstraints? releaseConstraints = null,
         JumpDescentConstraints descentConstraints = default,
@@ -192,7 +192,7 @@ public sealed class WorldSession
         HorizontalMotionProfile airMotion,
         JumpFlightTrajectory jumpFlight,
         double gravityAcceleration,
-        double fixedStepSeconds = 1.0 / 60.0,
+        double fixedStepSeconds = FixedTickScheduler.FixedStepSeconds,
         long initialWorldTick = 0,
         JumpReleaseConstraints? releaseConstraints = null,
         JumpDescentConstraints descentConstraints = default,
@@ -263,13 +263,19 @@ public sealed class WorldSession
     private IReadOnlyList<StaticAabbCollider> CharacterGeometry(DynamicBodyState[] props)=>props.Length==0?_characterStatic:
         SpatialColliderSet.Wrap(_characterStatic.Concat(props.Where(b=>!b.Settings.RotationEnabled).Select(b=>new StaticAabbCollider(PropColliderId(b.Id.LocalId),b.Bounds))).ToArray());
     private DynamicBodyState[] CharacterSolidProps()=>DynamicBodies?.Bodies.Where(DynamicBodyWorld.CharacterSolid).ToArray()??Array.Empty<DynamicBodyState>();
-    public void InstallDynamicBodies(PhysicsMaterialCatalog materials,IEnumerable<WorldDynamicBodyFixtures.Fixture> fixtures, IReadOnlyDictionary<int,string>? terrainMaterials=null)
+    public void InstallDynamicBodies(PhysicsMaterialCatalog materials,IEnumerable<WorldDynamicBodyFixtures.Fixture> fixtures, IReadOnlyDictionary<int,string>? terrainMaterials=null,bool automaticContactDomain=false)
     {
-        var candidate=new DynamicBodyWorld(_staticColliders,materials,terrainMaterials,LiveCharacterBounds,()=>MovingPlatforms,UsesSurfaceLocomotion);
-        if(UsesSurfaceLocomotion&&!candidate.TryEnableUnifiedContactDomain(out var reason))throw new InvalidOperationException(reason);
-        foreach(var fixture in fixtures) { _=PropColliderId(fixture.Id);fixture.AddTo(candidate); }
-        DynamicBodies=candidate;
+        var entries=fixtures.ToArray();
+        var candidate=new DynamicBodyWorld(_staticColliders,materials,terrainMaterials,LiveCharacterBounds,()=>MovingPlatforms,UsesSurfaceLocomotion,automaticContactDomain||UsesSurfaceLocomotion);
+        // Choose once for the entire authored collision environment. A simple
+        // rectangle-only world retains exact PB01 analytical integration; a
+        // mixed world routes all solid bodies through the shared solver.
+        bool useShared=UsesSurfaceLocomotion||automaticContactDomain&&entries.Any(f=>f.CollisionMask!=BodyCollisionLayer.None&&(f.RotationEnabled||f.UseAngularContacts));
+        if(useShared&&!candidate.TryEnableUnifiedContactDomain(out var reason))throw new InvalidOperationException(reason);
+        foreach(var fixture in entries) { _=PropColliderId(fixture.Id);fixture.AddTo(candidate); }
+        DynamicBodies=candidate;AutomaticContactDomainSelection=automaticContactDomain||UsesSurfaceLocomotion;
     }
+    public bool AutomaticContactDomainSelection { get; private set; }
     private IReadOnlyList<MovingPlatformTrajectory>? _trajectoryView;
     private IReadOnlyList<MovingPlatformSample>? _platformView;
     private long _platformViewTick = -1;
@@ -854,9 +860,10 @@ public sealed class WorldSession
         var expectedSupports=new Dictionary<int,Aabb>();
         var predictedShapes=new Dictionary<int,RotatedShape>();
         var shapePaths=new List<MovingPlatformTrajectory>();
+        DynamicBodyWorld.PreparedShapeStep? preparedShapeStep=null;
         if(UsesSurfaceLocomotion&&DynamicBodies is { } shapeWorld&&props.Length>0)
         {
-            compression=shapeWorld.TryPreviewShapeMotion(end-start,_gravityAcceleration,_platforms,start,props.Select(p=>p.Id.LocalId),out var shapeTraces);
+            compression=shapeWorld.TryPrepareShapeMotion(end-start,_gravityAcceleration,_platforms,start,props.Select(p=>p.Id.LocalId),out var shapeTraces,out preparedShapeStep);
             if(compression is not null)return null;
             foreach(var prop in props)
             {
@@ -913,7 +920,7 @@ public sealed class WorldSession
             }
         }
         var pushes=new Dictionary<int,Vector2D>();
-        var delayedPushes=new List<(int Id,Vector2D Force,Vector2D Point)>();
+        var surfacePushes=new List<SurfaceCharacterPush>();
         void ClearPlayerContacts(PlayerState player,Vector2D position)
         {
             if (_triggerInside.TryGetValue(player.Id,out var previous))
@@ -1050,6 +1057,7 @@ public sealed class WorldSession
             bool blocked = states.Snapshot.BlocksPlayerInput;
             if (!blocked && command.Direction != HorizontalDirection.Neutral)
                 motion.Face((int)command.Direction);
+            double dashSpeed = motion.DashSpeed(abilities.HasPrimaryAction, _groundMotion.MaximumSpeed);
             double extraHorizontalSpeed = motion.ExternalSpeed(
                 abilities.HasPrimaryAction, _groundMotion.MaximumSpeed);
             if (!double.IsFinite(extraHorizontalSpeed) ||
@@ -1120,6 +1128,21 @@ public sealed class WorldSession
                 continue;
             }
             if (step.Crush is { } rejectedCrush) throw new CharacterCrushException(rejectedCrush);
+            // Consume only the dash channel after a real hard-side collision
+            // removed speed in the dash direction. Do not cancel on walkable
+            // slope contacts, ordinary support transport, or empty space.
+            // Motion is a staged per-player copy: failed/retried ticks cannot
+            // consume an activation. Wind and independent impulses survive.
+            if (dashSpeed != 0.0)
+            {
+                int dashDirection = Math.Sign(dashSpeed);
+                double sideLimit = UsesSurfaceLocomotion
+                    ? Math.Cos(SurfaceMaxSlopeDegrees * Math.PI / 180.0) - 1e-10 : 0.5;
+                if (step.Contacts.Any(c => c.Normal.X * dashDirection < -1e-8 &&
+                    Math.Abs(c.Normal.Y) < sideLimit &&
+                    (c.IncomingVelocity.X - c.OutgoingVelocity.X) * dashDirection > 1e-8))
+                    motion.BlockDashTransport();
+            }
             // The motor swept these props against their chronological motion.
             // A descending prop can vacate space that an airborne character
             // enters BEFORE making top contact. Treating the character's end
@@ -1157,7 +1180,7 @@ public sealed class WorldSession
                     if(UsesSurfaceLocomotion)
                     {
                         var contact=step.Contacts.LastOrDefault(c=>c.ColliderId==PropColliderId(prop.Id.LocalId)&&c.Normal.X*direction<-.25&&c.Point is not null);
-                        if(contact.Point is { } point)delayedPushes.Add((prop.Id.LocalId,new Vector2D(direction*CharacterPushForce,0),point));
+                        if(contact.Point is { } point)surfacePushes.Add(new(prop.Id.LocalId,new Vector2D(direction*CharacterPushForce,0),point));
                         continue;
                     }
                     var a=step.Bounds;var b=prop.Bounds;
@@ -1237,15 +1260,9 @@ public sealed class WorldSession
             var boundaries=staged.Where(p=>!(stagedLife.TryGetValue(p.Player.Id,out var life)?life:p.Player.Life).IsDead)
                 .Select(p=>new PhysicalBodySnapshot(new(PhysicalBodyKind.KinematicCharacter,p.Player.CharacterId),p.Motor.Bounds,p.Motor.Velocity)).ToArray();
             compression=dynamics.TryAdvance(end-start,_gravityAcceleration,boundaries,pushes,_platforms,start,
-                riderPairs.Count>0?riderPairs:null,expectedSupports.Count>0?expectedSupports:null,predictedShapes.Count>0?predictedShapes:null);
+                riderPairs.Count>0?riderPairs:null,expectedSupports.Count>0?expectedSupports:null,predictedShapes.Count>0?predictedShapes:null,preparedShapeStep,surfacePushes);
             if(compression is not null)return null;
-            // Bounded push is queued only after the predicted rigid-body step commits.
-            // It participates in the next tick prediction instead of invalidating this tick's support trajectory.
-            foreach(var push in delayedPushes)
-            {
-                if(!predictedShapes.ContainsKey(push.Id))continue;
-                dynamics.QueueSurfaceCharacterPush(push.Id,push.Force,push.Point);
-            }
+
         }
         foreach (var accepted in staged)
         {
@@ -1295,11 +1312,9 @@ public sealed class WorldSession
         // Wind/current/dash transport is not WALKING. The locomotion state
         // tracks player-generated velocity separately from external motion.
         if (motor.MovingSupportId is null)
-            return new Vector2D(worldVelocity.X - motor.ExternalHorizontalSpeed,
-                worldVelocity.Y);
+            return worldVelocity - motor.RealizedExternalVelocity;
         Vector2D supportVelocity = motor.MovingSupportVelocity(time);
-        return new Vector2D(worldVelocity.X - supportVelocity.X -
-            motor.ExternalHorizontalSpeed, worldVelocity.Y - supportVelocity.Y);
+        return worldVelocity - supportVelocity - motor.RealizedExternalVelocity;
     }
 
     private CharacterMovementController? TryCreateSafeRespawn(PlayerState player,double end)

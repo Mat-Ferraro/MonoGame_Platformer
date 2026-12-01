@@ -130,7 +130,9 @@ public static class RotatedCollision
     private static RotatedManifold BoxBox(RotatedShape a,RotatedShape b)
     {
         var d=b.Center-a.Center;double gap=double.NegativeInfinity;Vector2D n=default;int best=0;
-        for(int i=0;i<4;i++)
+        // Equal orientations have duplicate separating axes; preserve the first-axis tie order.
+        int axes=a.Angle==b.Angle?2:4;
+        for(int i=0;i<axes;i++)
         {
             var axis=i switch{0=>a.AxisX,1=>a.AxisY,2=>b.AxisX,_=>b.AxisY};double p=Dot(d,axis);
             double g=Math.Abs(p)-Projection(a,axis)-Projection(b,axis);

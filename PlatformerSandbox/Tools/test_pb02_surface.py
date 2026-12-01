@@ -23,14 +23,27 @@ class SurfaceContentTests(unittest.TestCase):
         cls.fixtures=load('Content/Physics/DynamicBodies.json')['Levels']
     def test_station_types_and_motion(self):
         self.assertEqual(LEVEL,self.level['identifier'])
-        self.assertEqual(set(range(8101,8116)),set(self.surfaces))
-        self.assertEqual(15,len([e for e in self.entities if e['__identifier']=='RigidSurface']))
+        self.assertEqual(set(range(8101,8118)),set(self.surfaces))
+        self.assertEqual(17,len([e for e in self.entities if e['__identifier']=='RigidSurface']))
         actual=[fields(self.surfaces[i]) for i in range(8101,8108)]
         self.assertEqual(['Ramp','Circle','Capsule','Ramp','Capsule','Box','Circle'],[f['Shape'] for f in actual])
         self.assertTrue(all(f['VelocityX']==f['VelocityY']==f['AngularTravelDegrees']==0 for f in actual[:3]))
-        self.assertEqual([2,2.5],[f['VelocityY'] for f in actual[3:5]])
+        self.assertEqual([0,2.5],[f['VelocityY'] for f in actual[3:5]])
+        self.assertEqual([[0,0],[0,2],[1.5,2]],json.loads(actual[3]['WaypointOffsets']))
+        self.assertTrue(all(json.loads(fields(e)['WaypointOffsets'])==[] for i,e in self.surfaces.items() if i!=8104))
         self.assertNotEqual(0,actual[5]['VelocityX']);self.assertNotEqual(0,actual[5]['AngularTravelDegrees'])
-        self.assertEqual(180,actual[6]['AngularTravelDegrees'])
+        self.assertEqual(0,actual[6]['AngularTravelDegrees'])
+        self.assertEqual(60,actual[6]['ContinuousSpinDegreesPerSecond'])
+        self.assertTrue(all(fields(e)['ContinuousSpinDegreesPerSecond']==0 for i,e in self.surfaces.items() if i!=8107))
+    def test_steep_ramp_thresholds(self):
+        for ident,minimum,maximum in [(8116,59,61),(8117,75,77)]:
+            e=self.surfaces[ident];f=fields(e)
+            self.assertEqual('Ramp',f['Shape'])
+            self.assertEqual(896,e['px'][1]+e['height'])
+            self.assertTrue(all(f[k]==0 for k in ['VelocityX','VelocityY','AngularTravelDegrees']))
+            angle=math.degrees(math.atan2(e['height'],e['width']))
+            self.assertTrue(minimum<angle<maximum)
+            self.assertGreater(angle,45)
     def test_valley_segments_meet_at_exact_endpoints(self):
         previous=None
         for i in range(8108,8116):
@@ -65,6 +78,22 @@ class SurfaceContentTests(unittest.TestCase):
             box=(x-ex,y-ey,x+ex,y+ey)
             self.assertFalse(any(intersects(box,b) for b in terrain+station_boxes+boxes),body)
             boxes.append(box)
+    def test_sleep_stack_is_flat_and_supported(self):
+        stack=[b for b in self.fixtures[LEVEL] if 11<=b["Id"]<=13]
+        self.assertEqual([11,12,13],[b['Id'] for b in stack])
+        self.assertTrue(all(b['AllowSleep'] and not b.get('RotationEnabled',False) for b in stack))
+        self.assertEqual(4,stack[0]['Y']-stack[0]['HalfHeight'])
+        for a,b in zip(stack,stack[1:]):
+            self.assertEqual(a['Y']+a['HalfHeight'],b['Y']-b['HalfHeight'])
+            self.assertLessEqual(b['HalfWidth'],a['HalfWidth'])
+            self.assertEqual(a['X'],b['X'])
+    def test_mixed_push_chain_fixture(self):
+        a,b=[b for b in self.fixtures[LEVEL] if b['Id'] in (14,15)]
+        self.assertEqual(('Box','Circle'),(a['ShapeKind'],b['ShapeKind']))
+        self.assertEqual(a['X']+a['HalfWidth'],b['X']-b['HalfWidth'])
+        self.assertEqual(a['Y'],b['Y'])
+        self.assertTrue(a['UseAngularContacts'] and b['ShapeCharacterCoupling'])
+        self.assertTrue(all('Character' in x['CollisionMask'] and 'AngularDynamic' in x['CollisionMask'] for x in (a,b)))
     def test_polygon_vertices_and_extents(self):
         for level in [LEVEL,'ENGINE_INTEGRATION_LAB']:
             for b in self.fixtures[level]:
@@ -77,7 +106,7 @@ class SurfaceContentTests(unittest.TestCase):
                 for k,name in enumerate(('HalfWidth','HalfHeight')):self.assertAlmostEqual(b[name],max(abs(p[k]-center[k]) for p in v))
                 self.assertTrue(b['RotationEnabled']);self.assertGreater(b['Mass'],0)
     def test_integration_regression_fixtures_retained(self):
-        self.assertEqual(list(range(1,11)),[b['Id'] for b in self.fixtures[LEVEL]])
+        self.assertEqual(list(range(1,16)),[b['Id'] for b in self.fixtures[LEVEL]])
         self.assertEqual(list(range(1,22)),[b['Id'] for b in self.fixtures['ENGINE_INTEGRATION_LAB']])
         self.assertEqual('Polygon',self.fixtures['ENGINE_INTEGRATION_LAB'][-1]['ShapeKind'])
         self.assertTrue(all('AngularDynamic' in b['CollisionMask'] for b in self.fixtures[LEVEL]))

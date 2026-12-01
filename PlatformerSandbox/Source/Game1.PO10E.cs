@@ -391,6 +391,9 @@ public sealed partial class Game1
         ui.Add("RENDERER METRICS","LIVE STATUS",null);
         ui.Add("DRAW FPS (RECENT WALL TIME)",_liveFrameReadout.Ready?$"{_liveFrameReadout.FramesPerSecond:F1}":"SAMPLING",null);
         ui.Add("SIM TICKS / SECOND",_liveFrameReadout.Ready?$"{_liveFrameReadout.TicksPerSecond:F1}":"SAMPLING",null);
+        ui.Add("SIM BACKLOG / DISCARDED TIME",$"{_fixedScheduler.PendingMilliseconds:F1} / {_fixedScheduler.DiscardedMilliseconds:F1} MS",null);
+        ui.Add("SIM OVERLOAD UPDATES",_fixedScheduler.OverloadUpdates.ToString(),null);
+        ui.Add("WORLD TICK LAST / P95 / PEAK",$"{_worldStepTimes.Latest:F2} / {_worldStepTimes.P95:F2} / {_worldStepTimes.Peak:F2} MS",null);
         ui.Add("RECENT SAMPLE DURATION",LabTiming(_liveFrameReadout.WindowMilliseconds),null);
         ui.Add("FRAME MEAN / P95 (120 FRAMES)",_frameIntervals.Count>0?$"{_frameIntervals.Mean:F2} / {_frameIntervals.P95:F2} MS":"SAMPLING",null);
         ui.Add("UPDATE CPU / FRAME",LabTiming(_liveFrameReadout.UpdateMilliseconds),null);

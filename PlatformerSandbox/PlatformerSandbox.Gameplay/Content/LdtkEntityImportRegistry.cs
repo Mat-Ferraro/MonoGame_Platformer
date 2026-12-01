@@ -75,6 +75,13 @@ public sealed class LdtkAuthoredEntity
             throw new ArgumentException("Out-of-range numeric field: " + Kind + "." + key);
         return number;
     }
+    public string OptionalString(string key,string fallback)
+    {
+        if(!_fields.TryGetValue(key,out var value)||value.ValueKind==JsonValueKind.Null)return fallback;
+        if(value.ValueKind!=JsonValueKind.String)throw new ArgumentException("Invalid optional string field: "+Kind+"."+key);
+        return string.IsNullOrWhiteSpace(value.GetString())?fallback:value.GetString()!.Trim();
+    }
+    public double OptionalNumber(string key,double min,double max,double fallback=0) => _fields.ContainsKey(key)?Number(key,min,max):fallback;
     public WorldSpawnPoint Spawn(string id)
     {
         double width = LdtkLevelImporter.PlayerWidthWorld;
@@ -135,9 +142,16 @@ public sealed class LdtkEntityImportContext
     }
     public void AddMovingPlatform(int colliderId, Aabb bounds, Vector2D velocity, double travelSeconds) =>
         Platforms.Add(new MovingPlatformTrajectory(colliderId, bounds, velocity, travelSeconds));
-    public void AddRigidSurface(int id,RotatedShape shape,Vector2D offset,double duration,double angularTravel)
+    public void AddRigidSurface(int id,RotatedShape shape,Vector2D offset,double duration,double angularTravel,double continuousSpin=0,IReadOnlyList<Vector2D>? waypoints=null)
     {
-        if(offset==Vector2D.Zero&&angularTravel==0)ShapedTerrain.Add(StaticAabbCollider.FromShape(id,shape));
+        if(angularTravel!=0&&continuousSpin!=0)throw new ArgumentException("Choose oscillating or continuous rotation, not both.");
+        if(waypoints is { Count:>0 })
+        {
+            if(offset!=Vector2D.Zero)throw new ArgumentException("Use waypoint offsets or a single translation offset, not both.");
+            Platforms.Add(MovingPlatformTrajectory.ForShapeWaypoints(id,shape,waypoints,duration,angularTravel,continuousSpin));
+        }
+        else if(continuousSpin!=0)Platforms.Add(MovingPlatformTrajectory.ForContinuousRotation(id,shape,offset,duration,continuousSpin));
+        else if(offset==Vector2D.Zero&&angularTravel==0)ShapedTerrain.Add(StaticAabbCollider.FromShape(id,shape));
         else Platforms.Add(MovingPlatformTrajectory.ForShape(id,shape,offset,duration,angularTravel));
     }
     private void AddTrigger(int id, string kind, Aabb bounds)
@@ -217,7 +231,9 @@ public sealed class LdtkEntityImportRegistry
             };
             // The LDtk marker is the initial envelope's center, not the mass centroid.
             shape=shape.WithPose(shape.Center+bounds.Center-shape.Bounds.Center,shape.Angle);
-            c.AddRigidSurface(e.PositiveId("ColliderId"),shape,new(e.Number("VelocityX",-50,50),e.Number("VelocityY",-50,50)),e.Number("TravelSeconds",.01,60),e.Number("AngularTravelDegrees",-360,360)*Math.PI/180);
+            var offsets=(JsonSerializer.Deserialize<double[][]>(e.OptionalString("WaypointOffsets","[]"))??throw new ArgumentException("Missing waypoint offsets."))
+                .Select(v=>v.Length==2&&v.All(x=>double.IsFinite(x)&&Math.Abs(x)<=50)?new Vector2D(v[0],v[1]):throw new ArgumentException("Invalid waypoint offset.")).ToArray();
+            c.AddRigidSurface(e.PositiveId("ColliderId"),shape,new(e.Number("VelocityX",-50,50),e.Number("VelocityY",-50,50)),e.Number("TravelSeconds",.01,60),e.Number("AngularTravelDegrees",-360,360)*Math.PI/180,e.OptionalNumber("ContinuousSpinDegreesPerSecond",-720,720)*Math.PI/180,offsets);
         });
         return registry;
     }

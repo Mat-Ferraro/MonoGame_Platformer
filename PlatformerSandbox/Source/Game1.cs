@@ -255,7 +255,9 @@ public sealed partial class Game1 : Game
         }
         Content.RootDirectory = "Content";
         IsMouseVisible = true;
-        IsFixedTimeStep = true;
+        // MonoGame supplies wall-clock elapsed time; the same engine-owned
+        // scheduler drives every gameplay update, regardless of render pacing.
+        IsFixedTimeStep = false;
         TargetElapsedTime = TimeSpan.FromSeconds(MovementGymSession.FixedStepSeconds);
         Window.AllowUserResizing = true;
         _sceneLayers = SceneLightingLayerCatalog.FromJson(File.ReadAllText(
@@ -656,29 +658,19 @@ public sealed partial class Game1 : Game
         _poCaptureKeyDown = capture;
         try
         {
-            ApplyPerfPacing(gameTime);
-            if (!_perfVariableLoop)
+            ApplyPerfPacing();
+            _fixedScheduler.BeginUpdate(gameTime.ElapsedGameTime);
+            // Bound catch-up to keep Draw and input responsive. A wall-time
+            // budget never changes dt or skips a partially executed tick.
+            long batchStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (_fixedScheduler.HasDueTick)
             {
+                if (PbBenchmarkBoundaryReached) { _fixedScheduler.ClearPending(); break; }
+                if (_fixedScheduler.TicksThisUpdate > 0 && PerfElapsed(batchStarted) >= 25) break;
+                if (!_fixedScheduler.TryConsumeTick()) break;
+                _perfFixedTotal += TargetElapsedTime;
                 _perfUpdates++;
-                UpdateFrame(gameTime);
-            }
-            else
-            {
-                // The framework's variable loop may call Update hundreds of
-                // times a second. Never step physics at that variable rate.
-                long tick = TargetElapsedTime.Ticks;
-                _perfFixedRemainder += Math.Clamp(gameTime.ElapsedGameTime.Ticks,0L,MaxElapsedTime.Ticks);
-                while (_perfFixedRemainder >= tick)
-                {
-                    // Give Draw a chance to record the exact warmup/end boundary. Do not advance
-                    // an extra physics tick when one Update contains multiple catch-up steps.
-                    if(PbBenchmarkBoundaryReached) { _perfFixedRemainder=0;break; }
-                    _perfFixedRemainder -= tick;
-                    _perfFixedTotal += TargetElapsedTime;
-                    _perfUpdates++;
-                    UpdateFrame(new GameTime(_perfFixedTotal,TargetElapsedTime));
-
-                }
+                UpdateFrame(new GameTime(_perfFixedTotal, TargetElapsedTime));
             }
         }
         finally { _perfUpdateMs += PerfElapsed(started); }
@@ -1361,7 +1353,9 @@ public sealed partial class Game1 : Game
                 WorldStepResult committed = clockWorld.Step(_worldCommands,
                     _characterStateRequests, _characterAbilityRequests,
                     _motionRequests);
-                _perfSimulationMs += PerfElapsed(simulationStarted);
+                double worldStepMs = PerfElapsed(simulationStarted);
+                _perfSimulationMs += worldStepMs;
+                _worldStepTimes.Add(worldStepMs);
                 diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 _diagnostics?.CompleteWorldStep(_flow, clockWorld, _gym.FaultSensitivity, committed);
                 _perfDiagnosticMs += PerfElapsed(diagStart);
@@ -1504,6 +1498,7 @@ public sealed partial class Game1 : Game
     // Wall-clock draw cadence includes waiting/present and update catch-up.
     // It is deliberately independent of GameTime's fixed simulation timestep.
     private readonly LightingCpuTimeWindow _frameIntervals = new(120);
+    private readonly LightingCpuTimeWindow _worldStepTimes = new(120);
     private readonly LiveFrameReadout _liveFrameReadout = new();
     private long _perfLastDrawStart;
     private double _perfUpdateMs, _perfLastUpdateMs, _perfLastDrawMs;
@@ -1517,7 +1512,7 @@ public sealed partial class Game1 : Game
     private bool _perfPreviousLightingActive;
     private long _perfDrawCalls, _perfPrimitives, _perfSprites, _perfTargetChanges;
     private bool _perfUncappedRequested = !EnginePerformanceOptions.InitialVSync, _perfUncappedActive = !EnginePerformanceOptions.InitialVSync;
-    private bool _perfVariableLoop, _poCaptureKeyDown;
+    private bool _poCaptureKeyDown;
     // Explicit, opt-in, one-shot automation. A fresh process owns each case
     // because EnginePerformanceOptions are process-lifetime switches.
     private readonly string? _poAutoOutput = Environment.GetEnvironmentVariable("PS_PO_AUTO_OUTPUT");
@@ -1562,7 +1557,7 @@ public sealed partial class Game1 : Game
     private void StartAutomatedPerfCaptureIfReady()
     {
         if (string.IsNullOrWhiteSpace(_poAutoOutput) || _poAutoStarted ||
-            !(IsPerformanceLab || IsQualityLab) || !IsActive || !_perfVariableLoop ||
+            !(IsPerformanceLab || IsQualityLab) || !IsActive ||
             _flow.ActiveScene != MajorSceneKind.Gameplay || _flow.IsMenuOpen ||
             _flow.IsTransitionActive || _worldClockTest is null) return;
         if (_gameLighting is null || _lightingEvents?.Scene is null)
@@ -1646,7 +1641,7 @@ public sealed partial class Game1 : Game
         double remaining = 1000.0 / cap - PerfElapsed(_perfLastDrawStart);
         if (remaining >= 1) System.Threading.Thread.Sleep((int)remaining);
     }
-    private long _perfFixedRemainder;
+    private readonly FixedTickScheduler _fixedScheduler = new();
     private TimeSpan _perfFixedTotal;
     private int _perfCaptureWidth, _perfCaptureHeight;
     private void RequestPerfPacing()
@@ -1654,36 +1649,22 @@ public sealed partial class Game1 : Game
         CancelPerfCapture();
         _perfUncappedRequested = !_perfUncappedRequested;
     }
-    // Both lab VSync settings use the same fixed simulation accumulator.
-    // Normal gameplay retains the framework loop unless a custom cap or VSync-off is requested.
-    private void ApplyPerfPacing(GameTime time)
+    // VSync and render caps affect presentation only. Do not reset the
+    // simulation accumulator or switch clock authorities on a graphics change.
+    private void ApplyPerfPacing()
     {
         bool lab = IsPerformanceLab || IsQualityLab;
         bool disableVSync = lab ? _perfUncappedRequested : !EffectiveVSync;
-        bool variableLoop = lab || EnginePerformanceOptions.ForceVariableLoop || EffectiveRenderCap > 0 || !EffectiveVSync;
-        if (disableVSync != _perfUncappedActive || variableLoop != _perfVariableLoop)
-        {
-            CancelPerfCapture();
-            if (disableVSync != _perfUncappedActive)
-            {
-                _gameLighting?.InvalidateSharedVisibility();
-                var pp = GraphicsDevice.PresentationParameters;
-                _graphics.PreferredBackBufferWidth = pp.BackBufferWidth;
-                _graphics.PreferredBackBufferHeight = pp.BackBufferHeight;
-                _graphics.SynchronizeWithVerticalRetrace = !disableVSync;
-                _graphics.ApplyChanges();
-                _perfUncappedActive = disableVSync;
-            }
-            if (variableLoop != _perfVariableLoop)
-            {
-                _perfVariableLoop = variableLoop;
-                IsFixedTimeStep = !variableLoop;
-                _perfFixedRemainder = 0;
-                _perfFixedTotal = time.TotalGameTime - time.ElapsedGameTime;
-                ResetElapsedTime();
-            }
-            ResetPerfWindow();
-        }
+        if (disableVSync == _perfUncappedActive) return;
+        CancelPerfCapture();
+        _gameLighting?.InvalidateSharedVisibility();
+        var pp = GraphicsDevice.PresentationParameters;
+        _graphics.PreferredBackBufferWidth = pp.BackBufferWidth;
+        _graphics.PreferredBackBufferHeight = pp.BackBufferHeight;
+        _graphics.SynchronizeWithVerticalRetrace = !disableVSync;
+        _graphics.ApplyChanges();
+        _perfUncappedActive = disableVSync;
+        ResetPerfWindow();
     }
     private double _perfIntervalMs;
     private bool _perfOverlay = Environment.GetEnvironmentVariable("PS_PO_HUD") != "0", _perfToggleDown;
@@ -1790,7 +1771,7 @@ public sealed partial class Game1 : Game
         (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     private void ResetPerfWindow()
     {
-        _frameIntervals.Clear(); _liveFrameReadout.Reset(); _perfLastDrawStart = 0; _perfIntervalMs = 0;
+        _frameIntervals.Clear(); _worldStepTimes.Clear(); _liveFrameReadout.Reset(); _perfLastDrawStart = 0; _perfIntervalMs = 0;
         _poHudNextRefresh = 0; _poHudP95 = _poLightP95 = 0;
         _gameLighting?.CpuSubmitWindow.Clear();
     }
@@ -3160,7 +3141,7 @@ public sealed partial class Game1 : Game
                             "Automatic case: "+Environment.GetEnvironmentVariable("PS_PO_AUTO_CASE"),
                             "Warmup frames: "+warmup,"Recorded frames: "+_phase21Benchmark.Count,
                             "PB tick benchmark: "+PbTickBenchmark,"PB warmup start tick: "+(_pbWarmupStartTick??0),
-                            "PB workload version: 13", "PB measured platform commands: "+_pbMeasuredPlaybackRequests,
+                            "PB workload version: 14", "PB measured platform commands: "+_pbMeasuredPlaybackRequests,
                             "PB measured deaths: "+_pbMeasuredDeaths,"PB measured respawns: "+_pbMeasuredRespawns,
                             "PB dynamic bodies: "+(_worldClockTest?.DynamicBodies?.Bodies.Count??0),
                             "PB dynamic sweeps: "+((_worldClockTest?.DynamicBodies?.Metrics.Sweeps??0)-_pbStartSweeps),

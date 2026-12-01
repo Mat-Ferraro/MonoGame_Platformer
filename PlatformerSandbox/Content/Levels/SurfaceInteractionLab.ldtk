@@ -11,7 +11,7 @@
   "iid": "6099e6d7-d62b-52e4-8c20-9be2bf1374e7",
   "jsonVersion": "1.5.3",
   "appBuildId": 473703,
-  "nextUid": 6100,
+  "nextUid": 6102,
   "identifierStyle": "Capitalize",
   "toc": [],
   "worldLayout": "Free",
@@ -670,6 +670,80 @@
             "autoChainRef": false,
             "editorLinkStyle": "ZigZag",
             "textLanguageMode": null
+          },
+          {
+            "identifier": "ContinuousSpinDegreesPerSecond",
+            "uid": 6100,
+            "type": "F_Float",
+            "__type": "Float",
+            "isArray": false,
+            "canBeNull": false,
+            "arrayMinLength": null,
+            "arrayMaxLength": null,
+            "min": -720,
+            "max": 720,
+            "regex": null,
+            "acceptFileTypes": null,
+            "defaultOverride": null,
+            "tilesetUid": null,
+            "doc": "Continuous angular speed, degrees/sec. Zero = use oscillation.",
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Beneath",
+            "editorDisplayScale": 1,
+            "editorShowInWorld": true,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": true,
+            "editorDisplayColor": null,
+            "editorTextPrefix": null,
+            "editorTextSuffix": null,
+            "useForSmartColor": false,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "allowedRefs": "Any",
+            "allowedRefsEntityUid": null,
+            "allowedRefTags": [],
+            "allowOutOfLevelRef": false,
+            "autoChainRef": false,
+            "editorLinkStyle": "ZigZag",
+            "textLanguageMode": null
+          },
+          {
+            "identifier": "WaypointOffsets",
+            "uid": 6101,
+            "type": "F_String",
+            "__type": "String",
+            "isArray": false,
+            "canBeNull": false,
+            "arrayMinLength": null,
+            "arrayMaxLength": null,
+            "min": null,
+            "max": null,
+            "regex": null,
+            "acceptFileTypes": null,
+            "defaultOverride": null,
+            "tilesetUid": null,
+            "doc": "JSON offsets relative to initial center; [] uses single offset. Equal time per leg.",
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Beneath",
+            "editorDisplayScale": 1,
+            "editorShowInWorld": true,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": true,
+            "editorDisplayColor": null,
+            "editorTextPrefix": null,
+            "editorTextSuffix": null,
+            "useForSmartColor": false,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "allowedRefs": "Any",
+            "allowedRefsEntityUid": null,
+            "allowedRefTags": [],
+            "allowOutOfLevelRef": false,
+            "autoChainRef": false,
+            "editorLinkStyle": "ZigZag",
+            "textLanguageMode": null
           }
         ]
       }
@@ -855,6 +929,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 256,
@@ -944,6 +1034,22 @@
                   "__value": "[]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -1035,6 +1141,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 896,
@@ -1081,7 +1203,7 @@
                 {
                   "__identifier": "VelocityY",
                   "__type": "Float",
-                  "__value": 2,
+                  "__value": 0,
                   "__tile": null,
                   "defUid": 4052,
                   "realEditorValues": []
@@ -1124,6 +1246,22 @@
                   "__value": "[]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[[0,0],[0,2],[1.5,2]]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -1215,6 +1353,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 1536,
@@ -1305,6 +1459,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 1920,
@@ -1383,7 +1553,7 @@
                 {
                   "__identifier": "AngularTravelDegrees",
                   "__type": "Float",
-                  "__value": 180,
+                  "__value": 0,
                   "__tile": null,
                   "defUid": 6003,
                   "realEditorValues": []
@@ -1394,6 +1564,22 @@
                   "__value": "[]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 60,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -1485,6 +1671,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 2944,
@@ -1574,6 +1776,22 @@
                   "__value": "[[-0.5,-0.609375],[0.5,-0.609375],[0.5,0.078125],[-0.5,0.609375]]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -1665,6 +1883,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 3008,
@@ -1754,6 +1988,22 @@
                   "__value": "[[-0.5,-0.1875],[0.5,-0.1875],[0.5,0.09375],[-0.5,0.1875]]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -1845,6 +2095,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 3072,
@@ -1934,6 +2200,22 @@
                   "__value": "[[-0.5,-0.34375],[0.5,-0.34375],[0.5,0.34375],[-0.5,0.03125]]",
                   "__tile": null,
                   "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
                   "realEditorValues": []
                 }
               ],
@@ -2025,6 +2307,22 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 3136,
@@ -2115,10 +2413,238 @@
                   "__tile": null,
                   "defUid": 6004,
                   "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
                 }
               ],
               "__worldX": 3168,
               "__worldY": 832
+            },
+            {
+              "__identifier": "RigidSurface",
+              "__grid": [
+                150,
+                45
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [],
+              "__tile": null,
+              "__smartColor": "#49B0B7",
+              "iid": "4afd14e9-1109-5b19-a774-12cf64e54170",
+              "width": 96,
+              "height": 166,
+              "defUid": 6000,
+              "px": [
+                2400,
+                730
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "ColliderId",
+                  "__type": "Int",
+                  "__value": 8116,
+                  "__tile": null,
+                  "defUid": 4050,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityX",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4051,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityY",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4052,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "TravelSeconds",
+                  "__type": "Float",
+                  "__value": 3,
+                  "__tile": null,
+                  "defUid": 4053,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Shape",
+                  "__type": "String",
+                  "__value": "Ramp",
+                  "__tile": null,
+                  "defUid": 6001,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngleDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6002,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngularTravelDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6003,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Vertices",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
+                }
+              ],
+              "__worldX": 2400,
+              "__worldY": 730
+            },
+            {
+              "__identifier": "RigidSurface",
+              "__grid": [
+                174,
+                40
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [],
+              "__tile": null,
+              "__smartColor": "#49B0B7",
+              "iid": "2f306a39-ea53-52fd-969a-1feae893d954",
+              "width": 64,
+              "height": 256,
+              "defUid": 6000,
+              "px": [
+                2784,
+                640
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "ColliderId",
+                  "__type": "Int",
+                  "__value": 8117,
+                  "__tile": null,
+                  "defUid": 4050,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityX",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4051,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityY",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4052,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "TravelSeconds",
+                  "__type": "Float",
+                  "__value": 3,
+                  "__tile": null,
+                  "defUid": 4053,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Shape",
+                  "__type": "String",
+                  "__value": "Ramp",
+                  "__tile": null,
+                  "defUid": 6001,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngleDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6002,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngularTravelDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6003,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Vertices",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
+                }
+              ],
+              "__worldX": 2784,
+              "__worldY": 640
             }
           ]
         },

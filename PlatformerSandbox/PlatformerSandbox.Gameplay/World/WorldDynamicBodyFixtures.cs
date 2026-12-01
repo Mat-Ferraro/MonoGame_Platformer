@@ -55,9 +55,9 @@ public sealed class WorldDynamicBodyFixtures
         if(result.Version!=1||result.Levels is null) throw new JsonException("Unsupported body fixture version.");
         return result;
     }
-    public bool TryInstall(WorldSession world,string levelId,PhysicsMaterialCatalog materials)
+    public bool TryInstall(WorldSession world,string levelId,PhysicsMaterialCatalog materials,bool automaticContactDomain=false)
     {
         if(!Levels.TryGetValue(levelId,out var fixtures)) return false;
-        world.InstallDynamicBodies(materials,fixtures,TerrainMaterials is not null&&TerrainMaterials.TryGetValue(levelId,out var surfaces)?surfaces:null);return true;
+        world.InstallDynamicBodies(materials,fixtures,TerrainMaterials is not null&&TerrainMaterials.TryGetValue(levelId,out var surfaces)?surfaces:null,automaticContactDomain);return true;
     }
 }

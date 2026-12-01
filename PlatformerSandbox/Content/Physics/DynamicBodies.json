@@ -815,6 +815,73 @@
         "Angle": 0.15,
         "ShapeCharacterCoupling": true,
         "AllowSleep": true
+      },
+      {
+        "Id": 11,
+        "Material": "Wood",
+        "X": 104,
+        "Y": 4.5,
+        "HalfWidth": 0.8,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true
+      },
+      {
+        "Id": 12,
+        "Material": "Wood",
+        "X": 104,
+        "Y": 5.5,
+        "HalfWidth": 0.65,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true
+      },
+      {
+        "Id": 13,
+        "Material": "Wood",
+        "X": 104,
+        "Y": 6.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true
+      },
+      {
+        "Id": 14,
+        "X": 107.5,
+        "Material": "Ice",
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box"
+      },
+      {
+        "Id": 15,
+        "X": 108.5,
+        "Material": "Ice",
+        "Y": 4.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "ShapeCharacterCoupling": true,
+        "AngularDamping": 0.15
       }
     ]
   }

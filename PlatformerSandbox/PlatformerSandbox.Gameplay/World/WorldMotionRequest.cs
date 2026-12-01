@@ -35,6 +35,7 @@ internal sealed class WorldPlayerMotion
     public double ImpulseVelocityX { get; private set; }
     public int FacingDirection { get; private set; } = 1;
     public int DashDirection { get; private set; }
+    private bool _dashTransportBlocked;
 
     public WorldPlayerMotion Fork() => (WorldPlayerMotion)MemberwiseClone();
 
@@ -45,7 +46,21 @@ internal sealed class WorldPlayerMotion
         FacingDirection = direction;
     }
 
-    public void BeginDash() => DashDirection = FacingDirection;
+    public void BeginDash()
+    {
+        DashDirection = FacingDirection;
+        _dashTransportBlocked = false;
+    }
+
+    // A dash is a collision-swept action, not stored momentum. A hard side
+    // impact consumes its transport for this activation; clearing the wall
+    // during a jump must not restart it. Keep ability duration, cooldown,
+    // wind and independent impulse sources intact.
+    public void BlockDashTransport() => _dashTransportBlocked = true;
+
+    public double DashSpeed(bool dashActive, double ordinaryMaximumSpeed) =>
+        dashActive && !_dashTransportBlocked
+            ? DashDirection * ordinaryMaximumSpeed * DashSpeedMultiplier : 0.0;
 
     public void Apply(WorldMotionRequest request)
     {
@@ -67,12 +82,11 @@ internal sealed class WorldPlayerMotion
 
     public double ExternalSpeed(bool dashActive, double ordinaryMaximumSpeed) =>
         EnvironmentVelocityX + ImpulseVelocityX +
-        (dashActive ? DashDirection * ordinaryMaximumSpeed * DashSpeedMultiplier : 0.0);
+        DashSpeed(dashActive, ordinaryMaximumSpeed);
 
     public WorldMotionSnapshot Snapshot(bool dashActive, double ordinaryMaximumSpeed)
     {
-        double dash = dashActive
-            ? DashDirection * ordinaryMaximumSpeed * DashSpeedMultiplier : 0.0;
+        double dash = DashSpeed(dashActive, ordinaryMaximumSpeed);
         return new WorldMotionSnapshot(EnvironmentVelocityX, ImpulseVelocityX,
             dash, EnvironmentVelocityX + ImpulseVelocityX + dash, FacingDirection);
     }

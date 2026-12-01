@@ -56,6 +56,7 @@ public sealed class CharacterMovementController
     private bool _surfaceJumping;
     private SurfaceLocomotion.Flight? _surfaceFlight;
     private double _surfaceSlope=45;
+    private Vector2D _surfaceExternalVelocity;
     public int LastSurfaceSubsteps { get; private set; }
 
     /// <summary>Install the true-shape geometry for the experimental surface path.
@@ -77,12 +78,12 @@ public sealed class CharacterMovementController
     {
         bool started=jump&&(_grounded||grace)&&!_surfaceJumping;
         var result=SurfaceLocomotion.Step(_bounds,_velocity,_surfaceSupport,_grounded,_surfaceJumping,_surfaceFlight,started,release,
-            external,_externalHorizontalSpeed,direction,_groundMotion,_airMotion,_heldFlight,_releaseConstraints,_descentConstraints,_gravity,_elapsedSeconds,_elapsedSeconds+duration,
+            external,_surfaceExternalVelocity,direction,_groundMotion,_airMotion,_heldFlight,_releaseConstraints,_descentConstraints,_gravity,_elapsedSeconds,_elapsedSeconds+duration,
             _surfaceTerrain!,_surfacePlatforms,_surfaceSlope);
         if(result.Crush is { } crush)return new CharacterControlStepResult(_bounds,_velocity,_grounded,IsJumping,false,_jumpsStarted,_elapsedSeconds,duration,result.Contacts){Crush=crush};
         _bounds=result.Bounds;_velocity=result.Velocity;_surfaceSupport=result.Ground;_grounded=result.Ground is not null;
         _surfaceJumping=result.Jumping;_surfaceFlight=result.JumpFlight;_jumpMotor=null;_supportPlatform=null;_onMovingPlatform=false;_elapsedSeconds+=duration;
-        _externalHorizontalSpeed=external;if(started)_jumpsStarted++;
+        _surfaceExternalVelocity=result.RealizedExternal;_externalHorizontalSpeed=_surfaceExternalVelocity.X;if(started)_jumpsStarted++;
         LastSurfaceSubsteps=result.Substeps;
         LastStepAssists=[];LastStepRecoveries=[];LastStepContactTrace=[];LastFault=null;
         return Snapshot(started,duration,result.Contacts);
@@ -209,6 +210,7 @@ public sealed class CharacterMovementController
     public int JumpsStarted => _jumpsStarted;
     public double ElapsedSeconds => _elapsedSeconds;
     public double ExternalHorizontalSpeed => _externalHorizontalSpeed;
+    public Vector2D RealizedExternalVelocity => _surfaceTerrain is not null ? _surfaceExternalVelocity : new(_externalHorizontalSpeed,0);
     public int? MovingSupportId => _surfaceTerrain is not null ? (_surfaceSupport is {Moving:true} s?s.Id:null) : _supportPlatform?.Id;
     public bool HasTransientMovingGeometry => _movingPlatforms.Any(p=>p.IsTickMotion);
     public Vector2D MovingSupportVelocity(double time)=>_surfaceTerrain is not null ? _surfaceSupport?.Velocity??Vector2D.Zero : _supportPlatform?.Evaluate(time).Velocity??Vector2D.Zero;
@@ -681,7 +683,7 @@ public sealed class CharacterMovementController
         // contact. Do not retain its *unrealized* velocity as a reverse kick
         // when the wind or dash ends on the next tick. The continuing source
         // can reapply its velocity through collision arbitration next tick.
-        double realizedExternalSpeed = externalHorizontalSpeed;
+        double realizedExternalSpeed = nextJump?.RealizedExternalHorizontalSpeed ?? externalHorizontalSpeed;
         // Even if a persistent face constraint did not emit a NEW contact
         // this tick, its outward normal proves that inward transport was
         // fully suppressed. Account for the actually realized component

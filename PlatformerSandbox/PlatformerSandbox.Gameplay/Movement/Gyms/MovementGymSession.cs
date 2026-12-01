@@ -1,4 +1,5 @@
 using PlatformerSandbox.Foundation.Geometry;
+using PlatformerSandbox.Foundation.Performance;
 using PlatformerSandbox.Gameplay.Input.Buffering;
 using PlatformerSandbox.Gameplay.Input.Requests;
 using PlatformerSandbox.Simulation.CharacterMotor;
@@ -19,7 +20,7 @@ namespace PlatformerSandbox.Gameplay.Movement.Gyms;
 /// </summary>
 public sealed class MovementGymSession
 {
-    public const double FixedStepSeconds = 1.0 / 60.0;
+    public const double FixedStepSeconds = FixedTickScheduler.FixedStepSeconds;
     public const double RespawnBelowY = -10.0;
     // Dedicated grounded step-assist test in the default Both gym.
     // Walk LEFT from the normal spawn. F9 toggles the assistance bundle.

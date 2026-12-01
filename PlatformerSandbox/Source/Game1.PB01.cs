@@ -92,7 +92,7 @@ public sealed partial class Game1
             return;
         }
         var fixtures=LoadPbFixtures();
-        if(fixtures.Levels.ContainsKey(levelId)) fixtures.TryInstall(world,levelId,LoadPbMaterials());
+        if(fixtures.Levels.ContainsKey(levelId)) fixtures.TryInstall(world,levelId,LoadPbMaterials(),automaticContactDomain:Environment.GetEnvironmentVariable("PS_PB01_PLATFORM_SCRIPT")!="1"&&Environment.GetEnvironmentVariable("PS_PB02_LEGACY_COMPARISON")!="1");
         if(levelId==GameLevelIds.SurfaceInteractionLab)
         {
             if(world.DynamicBodies is not { } bodies)throw new InvalidOperationException("Missing surface lab body fixtures.");
@@ -171,7 +171,7 @@ public sealed partial class Game1
         ui.Add("PROP PAIR IMPACTS",dynamics.PairContacts.ToString(),null);
         ui.Add("LARGEST CONTACT ISLAND",dynamics.LargestContactIsland.ToString(),null);
         ui.Add("LAST DYNAMIC STEP",$"{dynamics.LastStepMilliseconds:F3} MS",null);
-        ui.Add("RESET BODIES","RELOAD FIXTURES",()=>PbEdit(()=>{LoadPbFixtures().TryInstall(world,_ldtkLevel!.World.LevelId,LoadPbMaterials());_pbSelected=1;_pbTerrainId=-1;}));
+        ui.Add("RESET BODIES","RELOAD FIXTURES",()=>PbEdit(()=>{LoadPbFixtures().TryInstall(world,_ldtkLevel!.World.LevelId,LoadPbMaterials(),automaticContactDomain:world.AutomaticContactDomainSelection);_pbSelected=1;_pbTerrainId=-1;}));
         ui.Add("RELOAD PHYSICS MATERIALS","READ JSON",()=>PbEdit(()=>dynamics.ReloadMaterials(LoadPbMaterials())));
         ui.Add("SPAWN WOOD CRATE","ABOVE PLAYER",()=>PbEdit(()=>{
             int id=dynamics.Bodies.Select(b=>b.Id.LocalId).DefaultIfEmpty(0).Max()+1;
@@ -192,7 +192,7 @@ public sealed partial class Game1
             ui.Choice("GRAVITY SCALE",body.Settings.GravityScale.ToString("F1"),new[]{"0","0.5","1","2"},i=>PbEdit(()=>dynamics.Configure(id,body.Definition.MaterialId,body.Definition.MassOverride,body.Settings with {GravityScale=new[]{0d,.5,1,2}[i]})));
             ui.Choice("BOUNCE CUTOFF (UNITS/S)",body.Settings.BounceThreshold.ToString("F2"),new[]{"0","0.25","0.5","1","2","5"},i=>PbEdit(()=>dynamics.Configure(id,body.Definition.MaterialId,body.Definition.MassOverride,body.Settings with {BounceThreshold=new[]{0d,.25,.5,1,2,5}[i]})));
             if(!body.Settings.RotationEnabled||body.Settings.AngularContacts)ui.Toggle("TERRAIN COLLISION",(body.Settings.Filter.Mask&BodyCollisionLayer.Terrain)!=0,()=>PbEdit(()=>dynamics.Configure(id,body.Definition.MaterialId,body.Definition.MassOverride,body.Settings with {Filter=new(body.Settings.Filter.Category,body.Settings.Filter.Mask^BodyCollisionLayer.Terrain)})));
-            if(!body.Settings.RotationEnabled&&!dynamics.UnifiedContactDomainEnabled)
+            if(!body.Settings.RotationEnabled&&!dynamics.UnifiedContactDomainEnabled&&!world.AutomaticContactDomainSelection)
             {
                 // Rotation-locked boxes now support the motor in either lane.
                 bool mixed=body.Settings.AngularContacts;
@@ -257,7 +257,7 @@ public sealed partial class Game1
     }
     private void BuildUnifiedDomainControls(InteractiveControlPanel ui,DynamicBodyWorld world)
     {
-        ui.Add("UNIFIED CONTACT DOMAIN",world.UnifiedContactDomainEnabled?"EXPERIMENTAL / ACTIVE":"LEGACY / MIXED LANES",world.UnifiedContactDomainEnabled?null:()=>
+        ui.Add("UNIFIED CONTACT DOMAIN",world.UnifiedContactDomainEnabled?"SHARED / ACTIVE":world.AutomaticContactDomainSelection?"AUTO / ANALYTICAL":"ANALYTICAL OR COMPARISON",world.UnifiedContactDomainEnabled||world.AutomaticContactDomainSelection?null:()=>
         {
             _pbNotice=world.TryEnableUnifiedContactDomain(out var reason)?"MIGRATED / RESTART LEVEL TO RESTORE":reason;
         });
@@ -354,7 +354,7 @@ public sealed partial class Game1
         var h=body.Definition.HalfExtents;var center=body.Bounds.Center;
         var shape=RotatedShape.FromBody(body);
         Vector2 Point(Vector2D offset)=>Screen(center+body.Angular.TransformOffset(offset));
-        var color=!AutomatedLaunch&&body.Id.LocalId==_pbRotationSelected?Color.Yellow:body.Settings.RotationEnabled?Color.MediumPurple:Color.MediumTurquoise;
+        var color=!AutomatedLaunch&&body.Id.LocalId==_pbRotationSelected?Color.Yellow:body.Sleeping?Color.LightGreen:body.Settings.RotationEnabled?Color.MediumPurple:Color.MediumTurquoise;
         void Line(Vector2 a,Vector2 b)
         {
             var delta=b-a;
@@ -408,7 +408,7 @@ public sealed partial class Game1
                 if(other.Id!=body.Id&&body.Settings.Filter.Allows(other.Settings.Filter)&&!dynamics.IsBodyPairExcluded(body.Id.LocalId,other.Id.LocalId))Contact(other.Shape);
         }
         var r=camera.WorldRect(body.VisualBounds);
-        GymDebugText.Draw(_spriteBatch!,_pixel!,r.X,r.Y-11,$"{body.Id.LocalId} {(body.Settings.AngularContacts?(body.Settings.RotationEnabled?(DynamicBodyWorld.CharacterSolid(body)?"ANGULAR / PLAYER":"ANGULAR / NO PLAYER"):(DynamicBodyWorld.CharacterSolid(body)?"LOCKED / MIXED / PLAYER":"LOCKED / MIXED / NO PLAYER")):"NON-SOLID")}",color,1);
+        GymDebugText.Draw(_spriteBatch!,_pixel!,r.X,r.Y-11,$"{body.Id.LocalId} {(body.Settings.AngularContacts?(body.Settings.RotationEnabled?(DynamicBodyWorld.CharacterSolid(body)?"ANGULAR / PLAYER":"ANGULAR / NO PLAYER"):(DynamicBodyWorld.CharacterSolid(body)?"LOCKED / MIXED / PLAYER":"LOCKED / MIXED / NO PLAYER")):"NON-SOLID")}{(body.Sleeping?" / SLEEP":"")}",color,1);
     }
     private void DrawPbGeometryProbe(Camera2DView camera,DynamicBodyState body)
     {
@@ -470,12 +470,32 @@ public sealed partial class Game1
     private void BuildSurfaceControls(InteractiveControlPanel ui)
     {
         if(_worldClockTest is not WorldSession world)return;
+        // The scene restart restores the authored slope setting. Keep the UI
+        // probe and actual character limit synchronized.
+        int slopeIndex=Array.IndexOf(SurfaceSlopes,world.SurfaceMaxSlopeDegrees);
+        if(slopeIndex>=0)_surfaceProbeSlope=slopeIndex;
         ui.Add("SURFACE INTERACTION","PLAYER + RIGID BODY / EXPERIMENTAL",null);
+        ui.Add("SIM BACKLOG / DISCARDED TIME",$"{_fixedScheduler.PendingMilliseconds:F1} / {_fixedScheduler.DiscardedMilliseconds:F1} MS",null);
+        ui.Add("SIM OVERLOAD UPDATES",_fixedScheduler.OverloadUpdates.ToString(),null);
+        ui.Add("WORLD TICK LAST / P95 / PEAK",$"{_worldStepTimes.Latest:F2} / {_worldStepTimes.P95:F2} / {_worldStepTimes.Peak:F2} MS",null);
         if(world.HasPlayer(1))ui.Add("PLAYER SUBSTEPS / SPEED",$"{world.GetPlayer(1).SurfaceSubsteps} / {world.GetPlayer(1).Velocity.X:F2}, {world.GetPlayer(1).Velocity.Y:F2}",null);
-        if(world.DynamicBodies is { } bodies)ui.Add("SLEEPING BODIES",$"{bodies.SleepingBodies}/{bodies.Bodies.Count}",null);
+        if(world.DynamicBodies is { } bodies)
+        {
+            ui.Add("SLEEPING BODIES",$"{bodies.SleepingBodies}/{bodies.Bodies.Count}",null);
+            ui.Add("VELOCITY CONSTRAINT VISITS",bodies.LastAngularVelocityConstraintVisits.ToString(),null);
+            ui.Add("CONTACT IMPULSES / POINTS",$"{bodies.LastSurfaceImpulsePushes} / {bodies.LastSurfaceImpulseContacts}",null);
+            ui.Add("SHAPE SOLVE REUSE",$"{(bodies.LastStepReusedShapePrediction?"REUSED":"DIRECT")} / {bodies.ReusedShapePredictions} TICKS",null);
+            if(bodies.Bodies.Any(b=>b.Id.LocalId==14))ui.Add("DROP PLAYER NEAR PUSH CHAIN","BODIES 14 / 15",()=>
+            {
+                if(!world.HasPlayer(1)||!bodies.Bodies.Any(b=>b.Id.LocalId==14))return;
+                var crate=bodies.Get(14).Bounds;var player=world.GetPlayer(1).Bounds;
+                var target=Aabb.FromCenterAndHalfExtents(new(crate.Left-player.Width/2-.35,crate.Bottom+player.Height/2+.15),new(player.Width/2,player.Height/2));
+                _pbNotice=world.TryRespawnPlayer(1,target,out var reason)?"PLAYER REPOSITIONED":reason;
+            });
+        }
         var shapes=SurfaceShapes(world);if(shapes.Length==0)return;
         if(!shapes.Any(p=>p.Id==_surfaceProbeId))_surfaceProbeId=shapes[0].Id;
-        ui.Choice("SELECT SURFACE",_surfaceProbeId.ToString(),shapes.Select(p=>p.Id.ToString()).ToArray(),i=>_surfaceProbeId=shapes[i].Id);
+        ui.Choice("SELECT SURFACE",SurfaceStationLabel(_surfaceProbeId),shapes.Select(p=>SurfaceStationLabel(p.Id)).ToArray(),i=>_surfaceProbeId=shapes[i].Id);
         ui.Toggle("GROUND QUERY OVERLAY",_surfaceProbeVisible,()=>_surfaceProbeVisible=!_surfaceProbeVisible);
         ui.Choice("PROBE X POSITION",$"{SurfaceFractions[_surfaceProbeFraction]*100:F0}%",new[]{"5%","25%","50%","75%","95%"},i=>_surfaceProbeFraction=i);
         ui.Choice("MAX WALKABLE ANGLE",$"{SurfaceSlopes[_surfaceProbeSlope]:F0} DEG",new[]{"15","30","45","60","75"},i=>{_surfaceProbeSlope=i;world.SurfaceMaxSlopeDegrees=SurfaceSlopes[i];});
@@ -495,13 +515,14 @@ public sealed partial class Game1
             if(probe.Status==SurfaceProbeStatus.Hit){var v=sample.PointVelocity(probe.Point);ui.Add("POINT VELOCITY",$"{v.X:F3}, {v.Y:F3}",null);}
         }
     }
+    private static string SurfaceStationLabel(int id)=>id switch {8104=>"8104 / WAYPOINT RAMP",8107=>"8107 / CONTINUOUS SPIN",8116=>"8116 / 60 DEG RAMP",8117=>"8117 / 76 DEG RAMP",_=>id.ToString()};
     private void DrawSurfaceProbes(Camera2DView camera,WorldSession world)
     {
         foreach(var surface in SurfaceShapes(world))
         {
             var b=surface.Shape.Bounds;if(b.Right<camera.Left||b.Left>camera.Left+camera.VisibleWidth||b.Top<camera.Bottom||b.Bottom>camera.Bottom+camera.VisibleHeight)continue;
             var r=camera.WorldRect(b);var color=surface.Id==_surfaceProbeId?Color.Yellow:Color.MediumTurquoise;
-            GymDebugText.Draw(_spriteBatch!,_pixel!,r.X,r.Y-12,$"{surface.Id} / SOLID",color,1);
+            GymDebugText.Draw(_spriteBatch!,_pixel!,r.X,r.Y-12,$"{SurfaceStationLabel(surface.Id)} / SOLID",color,1);
             if(!_surfaceProbeVisible||surface.Id!=_surfaceProbeId)continue;
             var (box,probe)=SurfaceProbe(surface.Shape);
             ShapeDebugRenderer.Draw(_spriteBatch!,_pixel!,camera,RotatedShape.FromAabb(box),Color.Transparent,Color.SlateGray,false);

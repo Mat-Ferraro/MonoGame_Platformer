@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using PlatformerSandbox.Foundation.Geometry;
 using PlatformerSandbox.Gameplay.World;
+using PlatformerSandbox.Gameplay.Abilities;
 using PlatformerSandbox.Simulation.CharacterMotor;
 using PlatformerSandbox.Simulation.Collision.Detection;
 using PlatformerSandbox.Simulation.Motion.Constraints;
@@ -88,13 +89,24 @@ public sealed class PB02SurfaceLocomotionTests
     }
     private static PhysicsMaterialCatalog Materials()=>new([new PhysicsMaterial("Default",.8,.6,0,1,0)]);
     [Fact]
-    public void RotatingDiskIsCharacterSolidAndPushUsesQueuedForce()
+    public void RotatingDiskIsCharacterSolidAndPushCommitsSameTick()
     {
         var w=World([Floor(),Shape(2,RotatedShape.Circle(new(50,50),1))]);
         w.InstallDynamicBodies(Materials(),[new WorldDynamicBodyFixtures.Fixture{Id=1,Material="Default",X=2,Y=.5,Mass=1,RotationEnabled=true,ShapeKind=RotatedShapeKind.Circle,ShapeCharacterCoupling=true,CollisionMask=BodyCollisionLayer.Terrain|BodyCollisionLayer.AngularDynamic|BodyCollisionLayer.Character}]);
         w.AddPlayer(1,Box(0,0));w.SetCharacterPushForce(30);
-        for(int i=0;i<45;i++){w.Step(Input(HorizontalDirection.Right));Separated(w);}
-        Assert.True(w.DynamicBodies!.Get(1).Bounds.Center.X>2.1);Assert.True(w.DynamicBodies.CharacterPushes>0);
+        bool pushed=false;
+        for(int i=0;i<45;i++)
+        {
+            w.Step(Input(HorizontalDirection.Right));Separated(w);
+            if(w.DynamicBodies!.LastSurfaceImpulsePushes>0)
+            {
+                if(!pushed)Assert.True(w.DynamicBodies.Get(1).Velocity.X>0);
+                pushed=true;
+                Assert.Equal(Vector2D.Zero,w.DynamicBodies.Get(1).PendingForce);
+                Assert.Equal(0,w.DynamicBodies.Get(1).Angular.PendingTorque);
+            }
+        }
+        Assert.True(pushed);Assert.True(w.DynamicBodies!.Get(1).Bounds.Center.X>2.1);Assert.True(w.DynamicBodies.CharacterPushes>0);
         Assert.True(w.DynamicBodies.UnifiedContactDomainEnabled);
     }
     [Fact]
@@ -195,6 +207,117 @@ public sealed class PB02SurfaceLocomotionTests
         motor.UseSurfaceGeometry([floor],[MovingPlatformTrajectory.FromShapeTickMotion(8,samples)]);
         motor.Step(dt,HorizontalDirection.Right,false);
         Assert.InRange(motor.LastSurfaceSubsteps,1,6);
+    }
+    private static RotatedShape SteepRamp(double angle)
+    {
+        double rise=4*Math.Tan(angle*Math.PI/180);
+        var shape=RotatedShape.Polygon(default,new ConvexPolygon(new Vector2D[]{new(-2,0),new(2,0),new(2,rise)}));
+        return shape.WithPose(shape.Center+new Vector2D(0,rise/2)-shape.Bounds.Center,0);
+    }
+    [Theory]
+    [InlineData(60,45)] [InlineData(76,75)]
+    public void ExcessiveSlopeBlocksGroundedWalking(double angle,double limit)
+    {
+        var ramp=SteepRamp(angle);var w=World([Floor(),Shape(2,ramp)]);
+        w.SurfaceMaxSlopeDegrees=limit;w.AddPlayer(1,Box(-3,0));
+        for(int i=0;i<90;i++)
+        {
+            w.Step(Input(HorizontalDirection.Right));Separated(w);
+            var player=w.GetPlayer(1);
+            Assert.InRange(player.Bounds.Bottom,-1e-7,.05);
+            Assert.True(player.Velocity.X>=-1e-7,"A stationary steep face must not create backward speed.");
+        }
+        Assert.InRange(w.GetPlayer(1).Bounds.Center.X,-2.45,-2.25);
+    }
+    [Fact]
+    public void RaisingSlopeLimitAllowsSameRampToBeClimbed()
+    {
+        var ramp=SteepRamp(60);var w=World([Floor(),Shape(2,ramp)]);
+        w.SurfaceMaxSlopeDegrees=75;w.AddPlayer(1,Box(-3,0));
+        for(int i=0;i<90;i++){w.Step(Input(HorizontalDirection.Right));Separated(w);}
+        Assert.True(w.GetPlayer(1).Bounds.Bottom>1);
+        Assert.True(w.GetPlayer(1).Bounds.Center.X>-2);
+    }
+    [Theory]
+    [InlineData(-1,false)] [InlineData(1,false)]
+    [InlineData(-1,true)] [InlineData(1,true)]
+    public void PulseDashIntoStationaryShapeDoesNotRebound(int side,bool circle)
+    {
+        var obstacle=circle?RotatedShape.Circle(new(0,2),2):RotatedShape.Box(new(0,2),new(.5,2));
+        var w=World([Floor(),Shape(2,obstacle)]);
+        w.AddPlayer(1,Box(side*(circle?2.65:1.15),0));
+        var direction=side<0?HorizontalDirection.Right:HorizontalDirection.Left;
+        var pulse=new CharacterAbilityRequest(1,CharacterAbilityId.Pulse,CharacterAbilityRequestKind.Activate);
+        double last=w.GetPlayer(1).Bounds.Center.X;bool blockedWhileActive=false;
+        for(int i=0;i<40;i++)
+        {
+            w.Step(Input(i==0?direction:HorizontalDirection.Neutral),[],i==0?[pulse]:Array.Empty<CharacterAbilityRequest>());
+            var player=w.GetPlayer(1);Separated(w);
+            Assert.True(-side*player.Velocity.X>=-1e-7,$"Rebound at tick {i}: {player.Velocity}");
+            Assert.True(-side*(player.Bounds.Center.X-last)>=-1e-6,$"Backward displacement at tick {i}");
+            Assert.InRange(player.Bounds.Bottom,-1e-7,.05);
+            if(w.GetPlayerAbilities(1).Pulse.IsActive&&Math.Abs(player.Velocity.X)<1e-6)blockedWhileActive=true;
+            last=player.Bounds.Center.X;
+        }
+        Assert.True(blockedWhileActive,"The test must actually reach the solid during the dash.");
+        Assert.False(w.GetPlayerAbilities(1).Pulse.IsActive);
+        Assert.InRange(Math.Abs(w.GetPlayer(1).Velocity.X),0,1e-6);
+    }
+    [Theory]
+    [InlineData(-1)] [InlineData(1)]
+    public void DashIntoStationaryDynamicDiskDoesNotInventRecoil(int side)
+    {
+        var w=World([Floor(),Shape(2,RotatedShape.Circle(new(50,50),1))]);
+        w.InstallDynamicBodies(Materials(),[new WorldDynamicBodyFixtures.Fixture{Id=1,Material="Default",X=0,Y=.5,Mass=1,RotationEnabled=true,ShapeKind=RotatedShapeKind.Circle,ShapeCharacterCoupling=true,CollisionMask=BodyCollisionLayer.Terrain|BodyCollisionLayer.AngularDynamic|BodyCollisionLayer.Character}]);
+        // Isolate source accounting from actual body acceleration. The separate
+        // rotating-disk push test keeps the normal push behavior covered.
+        w.SetCharacterPushForce(0);w.AddPlayer(1,Box(side*1.1,0));
+        var direction=side<0?HorizontalDirection.Right:HorizontalDirection.Left;
+        var pulse=new CharacterAbilityRequest(1,CharacterAbilityId.Pulse,CharacterAbilityRequestKind.Activate);
+        bool blocked=false;
+        for(int i=0;i<40;i++)
+        {
+            w.Step(Input(i==0?direction:HorizontalDirection.Neutral),[],i==0?[pulse]:Array.Empty<CharacterAbilityRequest>());
+            Separated(w);var player=w.GetPlayer(1);
+            Assert.True(-side*player.Velocity.X>=-1e-6);
+            if(w.GetPlayerAbilities(1).Pulse.IsActive&&Math.Abs(player.Velocity.X)<1e-6)blocked=true;
+        }
+        Assert.True(blocked);Assert.InRange(Math.Abs(w.GetPlayer(1).Velocity.X),0,1e-6);
+    }
+    [Theory]
+    [InlineData(-1)] [InlineData(1)]
+    public void BlockedTransportRemovalAndReversalDoNotInventMomentum(int side)
+    {
+        var floor=Floor();var obstacle=Shape(2,RotatedShape.Box(new(0,2),new(.5,2)));
+        var motion=HorizontalMotionSolver.Solve(new HorizontalMotionConstraints(4,.2,.1,.25));
+        var jump=JumpFlightSolver.ForHeldJump(JumpConstraintSolver.Solve(new JumpConstraints(2,.35,.3)));
+        var motor=new CharacterMovementController(Box(side*.9,0),[floor],motion,motion,jump,-20);
+        motor.UseSurfaceGeometry([floor,obstacle],[]);
+        const double dt=1d/60;
+        for(int i=0;i<12;i++)
+        {
+            motor.Step(dt,HorizontalDirection.Neutral,false,externalHorizontalSpeed:-side*8);
+            Assert.True(-side*motor.Velocity.X>=-1e-7);
+        }
+        Assert.InRange(Math.Abs(motor.RealizedExternalVelocity.X),0,1e-7);
+        motor.Step(dt,HorizontalDirection.Neutral,false);
+        Assert.InRange(Math.Abs(motor.Velocity.X),0,1e-7);
+        motor.Step(dt,HorizontalDirection.Neutral,false,externalHorizontalSpeed:side*8);
+        Assert.Equal(side*8,motor.Velocity.X,7);
+    }
+    [Theory]
+    [InlineData(-1)] [InlineData(1)]
+    public void UnobstructedTransportRemovalPreservesAuthoredWalking(int direction)
+    {
+        var floor=Floor();var motion=HorizontalMotionSolver.Solve(new HorizontalMotionConstraints(4,.2,.1,.25));
+        var jump=JumpFlightSolver.ForHeldJump(JumpConstraintSolver.Solve(new JumpConstraints(2,.35,.3)));
+        var motor=new CharacterMovementController(Box(0,0),[floor],motion,motion,jump,-20);
+        motor.UseSurfaceGeometry([floor],[]);
+        var input=(HorizontalDirection)direction;
+        for(int i=0;i<24;i++)motor.Step(1d/60,input,false,externalHorizontalSpeed:direction*8);
+        Assert.Equal(direction*12,motor.Velocity.X,7);
+        motor.Step(1d/60,input,false);
+        Assert.Equal(direction*4,motor.Velocity.X,7);
     }
     [Fact]
     public void ShapedMotionReplayIsDeterministic()
