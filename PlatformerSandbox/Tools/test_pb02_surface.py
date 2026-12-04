@@ -23,8 +23,8 @@ class SurfaceContentTests(unittest.TestCase):
         cls.fixtures=load('Content/Physics/DynamicBodies.json')['Levels']
     def test_station_types_and_motion(self):
         self.assertEqual(LEVEL,self.level['identifier'])
-        self.assertEqual(set(range(8101,8118)),set(self.surfaces))
-        self.assertEqual(17,len([e for e in self.entities if e['__identifier']=='RigidSurface']))
+        self.assertEqual(set(range(8101,8119)),set(self.surfaces))
+        self.assertEqual(18,len([e for e in self.entities if e['__identifier']=='RigidSurface']))
         actual=[fields(self.surfaces[i]) for i in range(8101,8108)]
         self.assertEqual(['Ramp','Circle','Capsule','Ramp','Capsule','Box','Circle'],[f['Shape'] for f in actual])
         self.assertTrue(all(f['VelocityX']==f['VelocityY']==f['AngularTravelDegrees']==0 for f in actual[:3]))
@@ -94,6 +94,17 @@ class SurfaceContentTests(unittest.TestCase):
         self.assertEqual(a['Y'],b['Y'])
         self.assertTrue(a['UseAngularContacts'] and b['ShapeCharacterCoupling'])
         self.assertTrue(all('Character' in x['CollisionMask'] and 'AngularDynamic' in x['CollisionMask'] for x in (a,b)))
+    def test_compound_marker_and_mixed_sleep_stack(self):
+        e=self.surfaces[8118];f=fields(e);rows=json.loads(f['Vertices'])
+        self.assertEqual('CompoundBoxes',f['Shape']);self.assertEqual(3,len(rows))
+        self.assertTrue(all(len(r)==5 and r[2]>0 and r[3]>0 and r[4]==0 for r in rows))
+        self.assertEqual(e['width']/32,max(x+hx for x,y,hx,hy,a in rows)-min(x-hx for x,y,hx,hy,a in rows))
+        self.assertEqual(e['height']/32,max(y+hy for x,y,hx,hy,a in rows)-min(y-hy for x,y,hx,hy,a in rows))
+        self.assertFalse(any(abs(x)<hx and abs(y-.25)<hy for x,y,hx,hy,a in rows))
+        self.assertTrue(all(f[k]==0 for k in ['VelocityX','VelocityY','AngularTravelDegrees','ContinuousSpinDegreesPerSecond']))
+        a,b=[b for b in self.fixtures[LEVEL] if b['Id'] in (16,17)]
+        self.assertEqual(a['Y']+a['HalfHeight'],b['Y']-b['HalfHeight'])
+        self.assertEqual(a['X'],b['X']);self.assertTrue(b['RotationEnabled']);self.assertFalse(a.get('RotationEnabled',False))
     def test_polygon_vertices_and_extents(self):
         for level in [LEVEL,'ENGINE_INTEGRATION_LAB']:
             for b in self.fixtures[level]:
@@ -106,7 +117,7 @@ class SurfaceContentTests(unittest.TestCase):
                 for k,name in enumerate(('HalfWidth','HalfHeight')):self.assertAlmostEqual(b[name],max(abs(p[k]-center[k]) for p in v))
                 self.assertTrue(b['RotationEnabled']);self.assertGreater(b['Mass'],0)
     def test_integration_regression_fixtures_retained(self):
-        self.assertEqual(list(range(1,16)),[b['Id'] for b in self.fixtures[LEVEL]])
+        self.assertEqual(list(range(1,18)),[b['Id'] for b in self.fixtures[LEVEL]])
         self.assertEqual(list(range(1,22)),[b['Id'] for b in self.fixtures['ENGINE_INTEGRATION_LAB']])
         self.assertEqual('Polygon',self.fixtures['ENGINE_INTEGRATION_LAB'][-1]['ShapeKind'])
         self.assertTrue(all('AngularDynamic' in b['CollisionMask'] for b in self.fixtures[LEVEL]))

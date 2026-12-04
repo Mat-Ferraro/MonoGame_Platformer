@@ -257,6 +257,9 @@ public sealed partial class Game1
     }
     private void BuildUnifiedDomainControls(InteractiveControlPanel ui,DynamicBodyWorld world)
     {
+        ui.Toggle("RENDER INTERPOLATION (UNLIT)",_interpolatePhysics,()=>{_interpolatePhysics=!_interpolatePhysics;_worldRenderHistory.Reset();});
+        ui.Toggle("REST CONTACT WARM START",world.RestWarmStartingEnabled,()=>world.SetRestWarmStarting(!world.RestWarmStartingEnabled));
+        ui.Add("REST CACHE / WARM STARTS",$"{world.CachedRestContacts} / {world.LastRestWarmStarts}",null);
         ui.Add("UNIFIED CONTACT DOMAIN",world.UnifiedContactDomainEnabled?"SHARED / ACTIVE":world.AutomaticContactDomainSelection?"AUTO / ANALYTICAL":"ANALYTICAL OR COMPARISON",world.UnifiedContactDomainEnabled||world.AutomaticContactDomainSelection?null:()=>
         {
             _pbNotice=world.TryEnableUnifiedContactDomain(out var reason)?"MIGRATED / RESTART LEVEL TO RESTORE":reason;
@@ -388,12 +391,12 @@ public sealed partial class Game1
         }
         Line(Screen(center),Point(new(h.X,0)));
         if(!AutomatedLaunch&&_pbGeometryProbe&&body.Id.LocalId==_pbRotationSelected)
-            DrawPbGeometryProbe(camera,body);
+            DrawPbGeometryProbe(camera,world.DynamicBodies!.Get(body.Id.LocalId));
         if(!AutomatedLaunch&&_pbAngularContactOverlay&&body.Settings.AngularContacts&&body.Id.LocalId==_pbRotationSelected&&world.DynamicBodies is { } dynamics)
         {
             void Contact(RotatedShape other)
             {
-                var m=RotatedCollision.Query(shape,other);
+                var m=RotatedCollision.Query(dynamics.Get(body.Id.LocalId).Shape,other);
                 for(int i=0;i<m.Count;i++)
                 {
                     var point=m.Contact(i).PointA;var a=Screen(point);var b=Screen(point-m.Normal*.65);var delta=b-a;
@@ -485,6 +488,13 @@ public sealed partial class Game1
             ui.Add("VELOCITY CONSTRAINT VISITS",bodies.LastAngularVelocityConstraintVisits.ToString(),null);
             ui.Add("CONTACT IMPULSES / POINTS",$"{bodies.LastSurfaceImpulsePushes} / {bodies.LastSurfaceImpulseContacts}",null);
             ui.Add("SHAPE SOLVE REUSE",$"{(bodies.LastStepReusedShapePrediction?"REUSED":"DIRECT")} / {bodies.ReusedShapePredictions} TICKS",null);
+            if(bodies.Bodies.Any(b=>b.Id.LocalId==16))ui.Add("DROP PLAYER NEAR MIXED REST STACK","BODIES 16 / 17",()=>
+            {
+                if(!world.HasPlayer(1)||!bodies.Bodies.Any(b=>b.Id.LocalId==16))return;
+                var crate=bodies.Get(16).Bounds;var player=world.GetPlayer(1).Bounds;
+                var target=Aabb.FromCenterAndHalfExtents(new(crate.Left-player.Width/2-.25,crate.Top+player.Height/2+.4),new(player.Width/2,player.Height/2));
+                _pbNotice=world.TryRespawnPlayer(1,target,out var reason)?"PLAYER REPOSITIONED":reason;
+            });
             if(bodies.Bodies.Any(b=>b.Id.LocalId==14))ui.Add("DROP PLAYER NEAR PUSH CHAIN","BODIES 14 / 15",()=>
             {
                 if(!world.HasPlayer(1)||!bodies.Bodies.Any(b=>b.Id.LocalId==14))return;
@@ -515,7 +525,7 @@ public sealed partial class Game1
             if(probe.Status==SurfaceProbeStatus.Hit){var v=sample.PointVelocity(probe.Point);ui.Add("POINT VELOCITY",$"{v.X:F3}, {v.Y:F3}",null);}
         }
     }
-    private static string SurfaceStationLabel(int id)=>id switch {8104=>"8104 / WAYPOINT RAMP",8107=>"8107 / CONTINUOUS SPIN",8116=>"8116 / 60 DEG RAMP",8117=>"8117 / 76 DEG RAMP",_=>id.ToString()};
+    private static string SurfaceStationLabel(int id)=>id switch {8104=>"8104 / WAYPOINT RAMP",8107=>"8107 / CONTINUOUS SPIN",8116=>"8116 / 60 DEG RAMP",8117=>"8117 / 76 DEG RAMP",8118=>"8118 / COMPOUND BASE",8119=>"8119 / COMPOUND LEFT",8120=>"8120 / COMPOUND RIGHT",_=>id.ToString()};
     private void DrawSurfaceProbes(Camera2DView camera,WorldSession world)
     {
         foreach(var surface in SurfaceShapes(world))
@@ -539,8 +549,9 @@ public sealed partial class Game1
         _pbVisible=0;_pbVisualTargetVisible=false;
         if(world.DynamicBodies is not DynamicBodyWorld dynamics||_spriteBatch is null||_pixel is null) return;
         if(IsSurfaceLab)DrawSurfaceProbes(camera,world);
-        foreach(var b in dynamics.Bodies)
+        foreach(var committedBody in dynamics.Bodies)
         {
+            var b=_interpolateThisDraw?_worldRenderHistory.Body(world,committedBody,WorldRenderAlpha):committedBody;
             var q=b.VisualBounds;
             if(q.Right<camera.Left||q.Left>camera.Left+camera.VisibleWidth||q.Top<camera.Bottom||q.Bottom>camera.Bottom+camera.VisibleHeight) continue;
             var r=camera.WorldRect(q);_pbVisible++;if(b.Id.LocalId==PbVisualTargetId)_pbVisualTargetVisible=true;

@@ -5,6 +5,7 @@ using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using PlatformerSandbox.Foundation.Geometry;
+using PlatformerSandbox.Simulation.CharacterMotor;
 using PlatformerSandbox.Foundation.Presentation;
 using PlatformerSandbox.Foundation.Presentation.Particles;
 using PlatformerSandbox.Foundation.Presentation.Lighting;
@@ -12,6 +13,7 @@ using PlatformerSandbox.Presentation;
 using PlatformerSandbox.Gameplay.Content;
 using PlatformerSandbox.Gameplay.GameFlow;
 using PlatformerSandbox.Gameplay.World;
+using PlatformerSandbox.Gameplay.Presentation;
 
 namespace PlatformerSandbox.Gyms;
 
@@ -55,7 +57,8 @@ internal static class LdtkLevelRenderer
         Action<ProductionSurfaceSubmission, ProductionMaterialRegion, Action<SpriteBatch>,
             Action<SpriteBatch>?, Action<SpriteBatch>?, Action<SpriteBatch>?>? drawMaterialSurface = null,
         LdtkLightingScene? animationScene = null,
-        Action<Camera2DView>? drawDynamicBodies = null)
+        Action<Camera2DView>? drawDynamicBodies = null,
+        WorldRenderHistory? renderHistory = null,double renderAlpha=1)
     {
         double scale = LdtkLevelImporter.PixelsPerWorldUnit;
         WorldPlayerSnapshot player = world.GetPlayer(1);
@@ -127,8 +130,9 @@ internal static class LdtkLevelRenderer
 
         // Moving platforms are authoritative solids. Show their live bounds
         // in this development scene even if the gray collision backing is off.
-        foreach (var platform in world.MovingPlatforms)
+        foreach (var committedPlatform in world.MovingPlatforms)
         {
+            var platform=renderHistory?.Platform(world,committedPlatform,renderAlpha)??committedPlatform;
             if(platform.CollisionShape is { } shape){ShapeDebugRenderer.Draw(batch,pixel,view,shape,new Color(93,163,184),Color.MediumTurquoise);continue;}
             Rectangle rect = WorldRect(platform.Bounds);
             batch.Draw(pixel, rect, new Color(93, 163, 184) * 0.85f);
@@ -136,6 +140,109 @@ internal static class LdtkLevelRenderer
                 Math.Max(1, rect.Width), 2), new Color(189, 231, 235));
         }
 
+        void TraversalLine(Vector2D a,Vector2D b,Color color,float thickness=3)
+        {
+            var p=new Vector2((float)((a.X-view.Left)*view.PixelsPerWorldUnit),(float)(view.ViewportHeight-(a.Y-view.Bottom)*view.PixelsPerWorldUnit));
+            var q=new Vector2((float)((b.X-view.Left)*view.PixelsPerWorldUnit),(float)(view.ViewportHeight-(b.Y-view.Bottom)*view.PixelsPerWorldUnit));
+            var d=q-p;if(d.LengthSquared()<.01f)return;
+            batch.Draw(pixel,p,null,color,(float)Math.Atan2(d.Y,d.X),new Vector2(0,.5f),new Vector2(d.Length(),thickness),SpriteEffects.None,0);
+        }
+        foreach(var zone in world.MovementLaunchZones)
+        {
+            if(zone.Kind==MovementLaunchKind.Water)
+            {
+                var water=WorldRect(zone.Bounds);
+                batch.Draw(pixel,water,new Color(30,125,205)*.30f);
+                batch.Draw(pixel,new Rectangle(water.Left,water.Top,Math.Max(1,water.Width),2),Color.DeepSkyBlue);
+                if(TraversalGeometry.Length(zone.Velocity)>.01)
+                {
+                    var center=zone.Bounds.Center;var d=zone.Velocity*(.8/TraversalGeometry.Length(zone.Velocity));
+                    TraversalLine(center-d,center+d,Color.LightSkyBlue,2);
+                    var side=new Vector2D(-d.Y,d.X);
+                    TraversalLine(center+d,center+d*.55+side*.3,Color.LightSkyBlue,2);
+                    TraversalLine(center+d,center+d*.55-side*.3,Color.LightSkyBlue,2);
+                }
+                continue;
+            }
+            if(TraversalGeometry.IsTarget(zone.Kind))
+            {
+                Color tint=zone.Kind switch{MovementLaunchKind.Ladder=>Color.MediumTurquoise,MovementLaunchKind.ClimbRope=>Color.Gold,MovementLaunchKind.SwingRope=>Color.Gold,MovementLaunchKind.SwingPole=>Color.Orange,MovementLaunchKind.PoleVault=>Color.OrangeRed,MovementLaunchKind.ZipLine=>Color.DeepSkyBlue,_=>Color.MediumPurple};
+                var rectTarget=WorldRect(zone.Bounds);
+                if(zone.Kind==MovementLaunchKind.PoleVault)
+                {
+                    var pivot=TraversalGeometry.VaultPivot(zone);
+                    var left=TraversalGeometry.VaultEndpoint(zone,true,LdtkLevelImporter.PlayerHeightWorld);
+                    var right=TraversalGeometry.VaultEndpoint(zone,false,LdtkLevelImporter.PlayerHeightWorld);
+                    var pose=renderHistory?.PlayerBounds(world,player,renderAlpha)??player.Bounds;
+                    var tip=player.Advanced.AttachmentId==zone.Id?pose.Center:
+                        (Math.Abs(pose.Center.X-left.X)<=Math.Abs(pose.Center.X-right.X)?left:right);
+                    TraversalLine(pivot,tip,tint,4);
+                    foreach(var marker in new[]{pivot,left,right})
+                        batch.Draw(pixel,WorldRect(new Aabb(marker-new Vector2D(.12,.12),marker+new Vector2D(.12,.12))),tint);
+                    foreach(var endpoint in new[]{left,right})
+                    {
+                        var label=WorldRect(new Aabb(endpoint-new Vector2D(.1,.1),endpoint+new Vector2D(.1,.1)));
+                        GymDebugText.Draw(batch,pixel,label.Left-32,label.Top-15,"VAULT: INTERACT",tint,1);
+                    }
+                    continue;
+                }
+                if(TraversalGeometry.IsSwing(zone.Kind)&&world.GetSegmentedRope(zone.Id) is { } chain)
+                {
+                    batch.Draw(pixel,rectTarget,tint*.85f);
+                    for(int i=1;i<chain.Points.Count;i++)
+                    {
+                        TraversalLine(chain.Points[i-1],chain.Points[i],tint,3);
+                        var node=chain.Points[i];
+                        var marker=WorldRect(new Aabb(node-new Vector2D(.065,.065),node+new Vector2D(.065,.065)));
+                        batch.Draw(pixel,marker,tint);
+                    }
+                    if(player.Advanced.AttachmentId==zone.Id)
+                    {
+                        var grip=chain.Position(player.Advanced.RopeGrip);
+                        var marker=WorldRect(new Aabb(grip-new Vector2D(.13,.13),grip+new Vector2D(.13,.13)));
+                        batch.Draw(pixel,marker,Color.White);
+                    }
+                }
+                else if(TraversalGeometry.IsClimb(zone.Kind)||zone.Kind==MovementLaunchKind.ZipLine)
+                {
+                    var path=TraversalGeometry.Path(zone);
+                    if(zone.Kind==MovementLaunchKind.Ladder)
+                    {
+                        var offset=new Vector2D(.22,0);
+                        TraversalLine(path.Start-offset,path.End-offset,tint);TraversalLine(path.Start+offset,path.End+offset,tint);
+                        for(double y=path.Start.Y;y<=path.End.Y;y+=.4)TraversalLine(new(path.Start.X-.22,y),new(path.Start.X+.22,y),tint,2);
+                    }
+                    else TraversalLine(path.Start,path.End,tint,3);
+                }
+                else
+                {
+                    var a=TraversalGeometry.Anchor(zone);
+                    batch.Draw(pixel,rectTarget,tint*.85f);
+                    if(player.Advanced.AttachmentId==zone.Id)
+                    {
+                        var pose=renderHistory?.PlayerBounds(world,player,renderAlpha)??player.Bounds;
+                        TraversalLine(a,pose.Center,tint,3);
+                    }
+                    else if(!TraversalGeometry.IsGrapple(zone.Kind))
+                    {
+                        var end=a+new Vector2D(0,-zone.Velocity.X);TraversalLine(a,end,tint,3);
+                        var handle=WorldRect(new Aabb(end-new Vector2D(.15,.15),end+new Vector2D(.15,.15)));batch.Draw(pixel,handle,tint);
+                    }
+                }
+                GymDebugText.Draw(batch,pixel,rectTarget.Left+3,rectTarget.Top+3,zone.Kind.ToString().ToUpperInvariant()+" "+zone.Id,tint,1);
+                continue;
+            }
+            var rect=WorldRect(zone.BoundsAt(world.WorldTimeSeconds));
+            Color color=zone.Kind switch
+            {PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.Bounce=>Color.MediumSeaGreen,
+             PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.Pogo or PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.PogoSurface=>Color.Gold,
+             PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.OneWay=>Color.DeepSkyBlue,
+             PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.Wall=>Color.MediumTurquoise,
+             PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.WallNoClimb=>Color.Orange, _=>Color.Gray};
+            batch.Draw(pixel,rect,color*.24f);
+            batch.Draw(pixel,new Rectangle(rect.Left,zone.Kind==PlatformerSandbox.Simulation.CharacterMotor.MovementLaunchKind.OneWay?rect.Top:rect.Bottom-3,Math.Max(1,rect.Width),3),color);
+            GymDebugText.Draw(batch,pixel,rect.Left+3,rect.Top+3,zone.Kind.ToString().ToUpperInvariant()+" "+zone.Id,color,1);
+        }
         drawDynamicBodies?.Invoke(view);
         if (composeLighting is not null)
         {
@@ -156,7 +263,7 @@ internal static class LdtkLevelRenderer
         DrawParticleLayer(ParticleVisualLayer.World);
 
         DrawPlayers(batch, pixel, world, view, playerAnimations, characterSprites,
-            showCollisionDebug, heroTint, scale);
+            showCollisionDebug, heroTint, scale, renderHistory:renderHistory,renderAlpha:renderAlpha);
         DrawParticleLayer(ParticleVisualLayer.Foreground);
         visuals?.Draw(batch, LdtkVisualPlane.Foreground,
             cameraLeftPx, cameraTopPx, viewport, lightingScene,
@@ -416,12 +523,14 @@ internal static class LdtkLevelRenderer
         LdtkCharacterSpriteAssets? characterSprites, bool showCollisionDebug,
         Func<LightPoint, Color>? heroTint, double scale, SceneLightingLayer? layer = null,
         Action<ProductionSurfaceSubmission, ProductionMaterialRegion, Action<SpriteBatch>,
-            Action<SpriteBatch>?, Action<SpriteBatch>?, Action<SpriteBatch>?>? drawMaterial = null)
+            Action<SpriteBatch>?, Action<SpriteBatch>?, Action<SpriteBatch>?>? drawMaterial = null,
+        WorldRenderHistory? renderHistory=null,double renderAlpha=1)
     {
         foreach (WorldPlayerSnapshot entity in world.Snapshot().Players)
         {
             if(entity.IsDead) continue;
-            CameraScreenRect screen = view.WorldRect(entity.Bounds);
+            var renderBounds=renderHistory?.PlayerBounds(world,entity,renderAlpha)??entity.Bounds;
+            CameraScreenRect screen = view.WorldRect(renderBounds);
             Rectangle rect = new(screen.X, screen.Y, screen.Width, screen.Height);
             // Existing graybox stays collider-aligned. Animation is cosmetic:
             // a small face/foot cue shows frame and facing without changing
@@ -436,7 +545,7 @@ internal static class LdtkLevelRenderer
                 _ => new Color(68, 214, 177)
             };
             bool atlas = characterSprites is not null && playerAnimations is not null;
-            var center = new LightPoint(entity.Bounds.Center.X, entity.Bounds.Center.Y);
+            var center = new LightPoint(renderBounds.Center.X, renderBounds.Center.Y);
             void DrawBody(SpriteBatch sb, Color tint)
             {
                 if (atlas)
@@ -475,6 +584,7 @@ internal static class LdtkLevelRenderer
             else DrawBody(batch, heroTint?.Invoke(center) ?? Color.White);
             if (atlas && showCollisionDebug)
             {
+                var exact=view.WorldRect(entity.Bounds);rect=new Rectangle(exact.X,exact.Y,exact.Width,exact.Height);
                 batch.Draw(pixel, new Rectangle(rect.Left, rect.Top, Math.Max(1,rect.Width),1), Color.Orange);
                 batch.Draw(pixel, new Rectangle(rect.Left, rect.Bottom-1, Math.Max(1,rect.Width),1), Color.Orange);
                 batch.Draw(pixel, new Rectangle(rect.Left, rect.Top,1,Math.Max(1,rect.Height)), Color.Orange);

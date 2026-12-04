@@ -6,9 +6,9 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--preflight-only',action='store_true')
-    parser.add_argument('--quick',action='store_true',help='PB01/PB02 and level-menu tests only, instead of the full C# suite')
+    parser.add_argument('--quick',action='store_true',help='PB01/PB02/CM02 and level-menu tests only, instead of the full C# suite')
     args=parser.parse_args()
-    for pattern in ('test_pb01.py','test_pb02_surface.py'):
+    for pattern in ('test_pb01.py','test_pb02_surface.py','test_cm02.py'):
         result=subprocess.run([sys.executable,'-m','unittest','discover','-s','Tools','-p',pattern,'-v'],cwd=ROOT)
         if result.returncode:return result.returncode
     if args.preflight_only:
@@ -19,7 +19,7 @@ def main():
     output.mkdir(parents=True,exist_ok=False)
     env=dict(os.environ,PS_PB02_REPORT_DIR=str(output))
     cmd=['dotnet','test','PlatformerSandbox.Tests/PlatformerSandbox.Tests.csproj','-c','Release','--results-directory',str(output),'--logger','trx;LogFileName=regressions.trx']
-    if args.quick:cmd+=['--filter','FullyQualifiedName~PB01|FullyQualifiedName~PB02|FullyQualifiedName~GameLevelSelectionTests']
+    if args.quick:cmd+=['--filter','FullyQualifiedName~PB01|FullyQualifiedName~PB02|FullyQualifiedName~CM02|FullyQualifiedName~GameLevelSelectionTests']
     with (output/'validation.log').open('w',encoding='utf-8') as log:
         for command in (cmd,['dotnet','build','Platforms/DesktopGL/PlatformerSandbox.DesktopGL.csproj','-c','Release']):
             print(' '.join(command),flush=True)

@@ -175,6 +175,7 @@ public sealed partial class Game1
     private void BuildLabControls()
     {
         var ui=_labControls; ui.Clear();
+        if(IsAdvancedMovementLab){BuildAdvancedMovementControls(ui);return;}
         if(IsSpatialLab) { BuildSpatialControls(ui); return; }
         ui.CompactAction=PerfCaptureActive?CancelPerfCapture:null;
         if(_ldtkLevel?.World.LevelId==GameLevelIds.EngineIntegrationLab)
@@ -413,15 +414,15 @@ public sealed partial class Game1
     }
     private bool HandlePanel(InteractiveControlPanel ui,KeyboardState keys,GamePadState pad,bool click,Point point,bool modal=false) =>
         ui.Handle(GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,point,click,
-            JustPressed(keys,Keys.Tab)||JustPressed(pad,Buttons.RightShoulder),
+            JustPressed(keys,Keys.Tab)||JustPressed(pad,IsAdvancedMovementLab&&!modal?Buttons.LeftShoulder:Buttons.RightShoulder),
             JustPressed(keys,Keys.Escape)||JustPressed(pad,Buttons.B),
             JustPressed(keys,Keys.Up)||JustPressed(pad,Buttons.DPadUp),JustPressed(keys,Keys.Down)||JustPressed(pad,Buttons.DPadDown),
             JustPressed(keys,Keys.Left)||JustPressed(pad,Buttons.DPadLeft),JustPressed(keys,Keys.Right)||JustPressed(pad,Buttons.DPadRight),
             JustPressed(keys,Keys.Enter)||JustPressed(pad,Buttons.A),modal);
     private bool HandleManualLab(KeyboardState keys,GamePadState pad,bool click,Point point)
     {
-        if((!InteractiveLab && (!IsSpatialLab || AutomatedLaunch)) || _flow.IsMenuOpen || _flow.IsTransitionActive) { _labControls.Release(); return false; }
-        bool input=click || JustPressed(keys,Keys.Tab)||JustPressed(pad,Buttons.RightShoulder)||
+        if((!InteractiveLab && (!(IsSpatialLab||IsAdvancedMovementLab) || AutomatedLaunch)) || _flow.IsMenuOpen || _flow.IsTransitionActive) { _labControls.Release(); return false; }
+        bool input=click || JustPressed(keys,Keys.Tab)||JustPressed(pad,IsAdvancedMovementLab?Buttons.LeftShoulder:Buttons.RightShoulder)||
             JustPressed(keys,Keys.Escape)||JustPressed(pad,Buttons.B)||JustPressed(keys,Keys.Enter)||JustPressed(pad,Buttons.A)||
             JustPressed(keys,Keys.Up)||JustPressed(keys,Keys.Down)||JustPressed(keys,Keys.Left)||JustPressed(keys,Keys.Right)||
             JustPressed(pad,Buttons.DPadUp)||JustPressed(pad,Buttons.DPadDown)||JustPressed(pad,Buttons.DPadLeft)||JustPressed(pad,Buttons.DPadRight);
@@ -439,7 +440,7 @@ public sealed partial class Game1
         if(_labControls.Expanded && (_labUiRefresh==0 || now-_labUiRefresh>System.Diagnostics.Stopwatch.Frequency/8))
         { BuildLabControls(); _labUiRefresh=now; }
         _labControls.CompactAction=PerfCaptureActive?CancelPerfCapture:null;
-        _labControls.Draw(_spriteBatch!,_pixel!,GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,IsSurfaceLab?"PB02 SURFACE INTERACTION LAB":IsRotationLab?"PB02 ROTATION LAB":IsSpatialLab?"ENGINE SCALABILITY LAB":IsQualityLab?"LIGHTING QUALITY LAB":"ENGINE PERFORMANCE LAB",PerfCaptureActive||_phase21BenchmarkStatus.StartsWith("SAVED:",StringComparison.Ordinal)?_phase21BenchmarkStatus:IsSpatialLab||_perfOverlay?LiveLabStatus:"GRAPHICS "+CurrentLabGraphicsPreset);
+        _labControls.Draw(_spriteBatch!,_pixel!,GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,IsAdvancedMovementLab?(_cmTuningPage?"CM02 MOVEMENT TUNING":"CM02 MOVEMENT ABILITIES"):IsSurfaceLab?"PB02 SURFACE INTERACTION LAB":IsRotationLab?"PB02 ROTATION LAB":IsSpatialLab?"ENGINE SCALABILITY LAB":IsQualityLab?"LIGHTING QUALITY LAB":"ENGINE PERFORMANCE LAB",PerfCaptureActive||_phase21BenchmarkStatus.StartsWith("SAVED:",StringComparison.Ordinal)?_phase21BenchmarkStatus:IsSpatialLab||_perfOverlay?LiveLabStatus:"GRAPHICS "+CurrentLabGraphicsPreset);
     }
     private void BeginGraphicsDraft()
     {

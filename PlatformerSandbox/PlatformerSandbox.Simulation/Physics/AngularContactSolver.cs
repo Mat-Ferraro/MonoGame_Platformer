@@ -14,7 +14,8 @@ internal static class AngularContactSolver
     // Small gameplay rest thresholds, independent of angular damping. These are
     // applied only to fully supported, isolated boxes with no queued inputs.
     private const double RestAngle=0.002, RestLinearSpeed=0.02, RestAngularSpeed=0.02;
-    internal readonly record struct Result(DynamicBodyState[] Bodies,long Contacts,int Substeps,long PlatformContacts=0,long ProjectionPasses=0,long MixedContacts=0,long CharacterContacts=0, PlatformCompression? Compression=null,long VelocityConstraintVisits=0);
+    internal readonly record struct WarmKey(int A,int B,int TerrainId,Vector2D Normal,Vector2D PointA,Vector2D PointB);
+    internal readonly record struct Result(DynamicBodyState[] Bodies,long Contacts,int Substeps,long PlatformContacts=0,long ProjectionPasses=0,long MixedContacts=0,long CharacterContacts=0, PlatformCompression? Compression=null,long VelocityConstraintVisits=0, IReadOnlyDictionary<WarmKey,double>? RestImpulses=null,int WarmStarts=0);
     private sealed class Node
     {
         public readonly DynamicBodyState Input;
@@ -55,7 +56,7 @@ internal static class AngularContactSolver
         public double RotationTravelSpeed=>Input.Settings.ShapeKind!=RotatedShapeKind.Circle?Math.Abs(W)*Shape.Radius:0;
         public DynamicBodyState Commit()=>Input with {Bounds=Aabb.FromCenterAndHalfExtents(Center,Input.Definition.HalfExtents),Velocity=V,PendingForce=default,PendingImpulse=default,Angular=Input.Settings.RotationEnabled?new AngularMotion(AngularMotion.Normalize(Angle),AngularMotion.Finite(W),0,0):default,Sleeping=Sleeping,RestSeconds=RestSeconds};
     }
-    private sealed record Pair(Node A,Node? B,RotatedShape? Terrain,ContactMaterial Material,double Cutoff,MovingPlatformTrajectory? Platform=null,Aabb? CharacterBounds=null)
+    private sealed record Pair(Node A,Node? B,RotatedShape? Terrain,ContactMaterial Material,double Cutoff,MovingPlatformTrajectory? Platform=null,Aabb? CharacterBounds=null,int TerrainId=-1)
     {
         public RotatedShape? PlatformShape { get; private set; }
         public Vector2D PlatformVelocity { get; private set; }
@@ -147,6 +148,11 @@ internal static class AngularContactSolver
         {
             Pair.A.V-=impulse*Pair.A.InvMass;Pair.A.W-=AngularMotion.Cross(RA,impulse)*Pair.A.InvI;
             if(Pair.B is { } b){b.V+=impulse*b.InvMass;b.W+=AngularMotion.Cross(RB,impulse)*b.InvI;}
+        }
+        public void WarmStart(double impulse)
+        {
+            if(impulse<=0||!double.IsFinite(impulse)||Target!=0)return;
+            NormalImpulse=impulse;Apply(N*impulse);
         }
         public bool Solve()
         {
@@ -290,7 +296,8 @@ internal static class AngularContactSolver
         PhysicsMaterialCatalog materials,Func<int,string> surface,Func<DynamicBodyState,StaticAabbCollider,bool> solid,
         Func<DynamicBodyState,DynamicBodyState,bool> pairSolid,double dt,double gravity,IReadOnlyList<MovingPlatformTrajectory>? platforms=null,double startTime=0,
         IReadOnlyList<PhysicalBodySnapshot>? characters=null,IReadOnlySet<PhysicalBodyPair>? riderPairs=null,
-        Dictionary<int,List<(double Time,Aabb Bounds)>>? trace=null,Dictionary<int,List<MovingPlatformSample>>? shapeTrace=null)
+        Dictionary<int,List<(double Time,Aabb Bounds)>>? trace=null,Dictionary<int,List<MovingPlatformSample>>? shapeTrace=null,
+        IReadOnlyDictionary<WarmKey,double>? restImpulses=null,bool cacheRestImpulses=false)
     {
         var nodes=states.OrderBy(s=>s.Id.LocalId).Select(s=>new Node(s,materials,dt,gravity)).ToArray();
         if(nodes.Length==0)return new(Array.Empty<DynamicBodyState>(),0,0);
@@ -302,7 +309,7 @@ internal static class AngularContactSolver
         {
             var a=nodes[i];
             foreach(var c in sortedTerrain)if(solid(a.Input,c.Collider))
-                pairs.Add(new(a,null,c.Shape,materials.ResolveContact(a.Input.Definition.MaterialId,surface(c.Collider.Id)),Cutoff(a)));
+                pairs.Add(new(a,null,c.Shape,materials.ResolveContact(a.Input.Definition.MaterialId,surface(c.Collider.Id)),Cutoff(a),TerrainId:c.Collider.Id));
             if(DynamicBodyWorld.PlatformSolid(a.Input))
                 foreach(var path in sortedPlatforms)
                     pairs.Add(new(a,null,null,materials.ResolveContact(a.Input.Definition.MaterialId,"Default"),Cutoff(a),path));
@@ -373,12 +380,24 @@ internal static class AngularContactSolver
             var b=n.Shape.Bounds;var support=floor.Terrain!.Bounds;
             return b.Left>=support.Left&&b.Right<=support.Right&&Math.Abs(b.Bottom-support.Top)<=RotatedCollision.ContactTolerance;
         }
-        // Conservative contact-island sleeping: isolated bodies retain the
-        // established criteria. A multi-body island may sleep only if every
-        // member is a locked flat box, every contact is a horizontal support
-        // face, and every box has a full-width support chain to fixed terrain.
-        // Side loads, overhangs, moving/character boundaries and rotating
-        // stacks remain active rather than freezing a possibly unstable pose.
+        // Conservative contact islands: flat rotation-enabled boxes and convex
+        // polygons can participate when their actual bottom face and the
+        // support's actual top face cover the entire footprint. Disks can
+        // rest on such faces but cannot support another sleeping body.
+        // Tilted, side-loaded, overhanging and moving-supported islands stay active.
+        bool FullFace(RotatedShape shape,bool top)
+        {
+            if(shape.Kind==RotatedShapeKind.Circle)return !top;
+            double y=top?shape.Bounds.Top:shape.Bounds.Bottom;
+            double lo=double.PositiveInfinity,hi=double.NegativeInfinity;
+            for(int i=0;i<shape.VertexCount;i++)
+            {
+                var v=shape.Vertex(i);
+                if(Math.Abs(v.Y-y)>RotatedCollision.ContactTolerance)continue;
+                lo=Math.Min(lo,v.X);hi=Math.Max(hi,v.X);
+            }
+            return lo<=shape.Bounds.Left+RotatedCollision.ContactTolerance&&hi>=shape.Bounds.Right-RotatedCollision.ContactTolerance;
+        }
         List<Node[]> RestGroups()
         {
             var groups=new List<Node[]>();var visited=new HashSet<Node>();
@@ -392,9 +411,8 @@ internal static class AngularContactSolver
                     var other=ReferenceEquals(pair.A,group[i])?pair.B:pair.A;
                     if(visited.Add(other))group.Add(other);
                 }
-                if(group.Count==1){if(StableFloor(seed))groups.Add(group.ToArray());continue;}
-                if(group.Any(n=>!n.Input.Settings.AllowSleep||n.Input.Settings.RotationEnabled||
-                    n.Shape.Kind!=RotatedShapeKind.Box||gravity*n.Input.Settings.GravityScale>=0||
+                if(group.Count==1&&StableFloor(seed)){groups.Add(group.ToArray());continue;}
+                if(group.Any(n=>!n.Input.Settings.AllowSleep||!FullFace(n.Shape,false)||gravity*n.Input.Settings.GravityScale>=0||
                     n.Input.PendingForce!=default||n.Input.PendingImpulse!=default||
                     n.Input.Angular.PendingTorque!=0||n.Input.Angular.PendingImpulse!=0))continue;
                 var supported=new HashSet<Node>();bool valid=true;
@@ -407,11 +425,15 @@ internal static class AngularContactSolver
                         var isA=ReferenceEquals(pair.A,n);var normal=isA?m.Normal:-m.Normal;
                         if(Math.Abs(normal.Y)<.999999||pair.Platform is not null||pair.CharacterBounds is not null)
                         {valid=false;break;}
-                        if(normal.Y>0)continue; // Supported neighbor above this node.
+                        if(normal.Y>0)
+                        {
+                            if(pair.B is null){valid=false;break;}
+                            continue; // Supported neighbor above this node.
+                        }
                         var lower=isA?pair.B:pair.A;
                         var support=lower?.Shape??pair.Terrain!;
                         var upper=n.Shape.Bounds;var bottom=support.Bounds;
-                        if(support.Kind==RotatedShapeKind.Box&&support.Angle==0&&
+                        if(FullFace(support,true)&&
                             (lower is null||supported.Contains(lower))&&
                             upper.Left>=bottom.Left&&upper.Right<=bottom.Right&&
                             Math.Abs(upper.Bottom-bottom.Top)<=RotatedCollision.ContactTolerance)
@@ -485,6 +507,11 @@ internal static class AngularContactSolver
         }
         long contacts=0,platformContacts=0,projectionPasses=0,mixedContacts=0,characterContacts=0,velocityVisits=0;
         var beforeProjection=new Vector2D[nodes.Length];
+        var nextRestImpulses=cacheRestImpulses?new Dictionary<WarmKey,double>():null;
+        int warmStarts=0;
+        bool firstVelocityPass=true;
+        bool RestSeedEligible(Node n)=>!n.Sleeping&&!n.Input.Settings.RotationEnabled&&n.Input.Velocity==default&&
+            n.Input.PendingForce==default&&n.Input.PendingImpulse==default;
         void SolveVelocity()
         {
             // Wake at first contact with an active dynamic body or a prescribed platform.
@@ -502,17 +529,59 @@ internal static class AngularContactSolver
                 }
             }while(changed);
             var constraints=new List<Constraint>();
+            // Cache only the initial, non-bouncing, stationary locked-box normal
+            // constraints. Exact world witnesses and stable typed IDs are required.
+            // Moving boundaries, impacts and rotation are deliberately excluded.
+            var seeds=firstVelocityPass&&nextRestImpulses is not null?new List<(WarmKey Key,Constraint Contact)>():null;
+            HashSet<Node>? eligible=null;
+            if(seeds is not null)
+            {
+                eligible=nodes.Where(RestSeedEligible).ToHashSet();
+                // A moving/character boundary or an active neighbor invalidates
+                // seeds for the entire touching island, but not distant islands.
+                bool removed;
+                do
+                {
+                    removed=false;
+                    foreach(var pair in pairs)
+                    {
+                        bool a=eligible.Contains(pair.A),b=pair.B is { } other&&eligible.Contains(other);
+                        if(!a&&!b||!pair.Query().Touching)continue;
+                        if(pair.Platform is not null||pair.CharacterBounds is not null||pair.B is not null&&a!=b)
+                        {
+                            removed|=eligible.Remove(pair.A);
+                            if(pair.B is { } neighbor)removed|=eligible.Remove(neighbor);
+                        }
+                    }
+                }while(removed&&eligible.Count>0);
+            }
             foreach(var pair in pairs)
             {
                 if(pair.A.Sleeping&&(pair.B?.Sleeping??(pair.Platform is null&&pair.CharacterBounds is null)))continue;
-                var m=pair.Query();for(int i=0;i<m.Count;i++)constraints.Add(new(pair,m.Normal,m.Contact(i)));
+                var m=pair.Query();for(int i=0;i<m.Count;i++)
+                {
+                    var point=m.Contact(i);var c=new Constraint(pair,m.Normal,point);constraints.Add(c);
+                    if(seeds is null||c.Target!=0||pair.Platform is not null||pair.CharacterBounds is not null||
+                        !eligible!.Contains(pair.A)||(pair.B is { } other&&!eligible!.Contains(other))||
+                        (pair.B is null&&pair.TerrainId<0)||Math.Abs(m.Normal.Y)<.999999)continue;
+                    var key=new WarmKey(pair.A.Input.Id.LocalId,pair.B?.Input.Id.LocalId??-1,pair.TerrainId,m.Normal,point.PointA,point.PointB);
+                    seeds.Add((key,c));
+                }
                 if(pair.Platform is not null)platformContacts=checked(platformContacts+m.Count);
                 if(pair.CharacterBounds is not null)characterContacts=checked(characterContacts+m.Count);
                 if(pair.B is { } b&&pair.A.Input.Settings.RotationEnabled!=b.Input.Settings.RotationEnabled)
                     mixedContacts=checked(mixedContacts+m.Count);
             }
+            // Build every constraint before applying any seed so restitution
+            // targets are calculated from unmodified incoming velocities.
+            if(seeds is not null&&restImpulses is not null)foreach(var seed in seeds)
+                if(restImpulses.TryGetValue(seed.Key,out double impulse)&&impulse>0)
+                {seed.Contact.WarmStart(impulse);warmStarts++;}
             contacts=checked(contacts+constraints.Count);
             velocityVisits=checked(velocityVisits+SolveIslands(constraints));
+            if(seeds is not null)foreach(var seed in seeds)
+                if(seed.Contact.NormalImpulse>0)nextRestImpulses![seed.Key]=seed.Contact.NormalImpulse;
+            firstVelocityPass=false;
         }
         PlatformCompression? Project()
         {
@@ -626,10 +695,11 @@ internal static class AngularContactSolver
         var resting=new HashSet<Node>();
         if(nodes.Any(n=>n.Input.Settings.AllowSleep))foreach(var group in RestGroups())
         {
-            if(!group.All(n=>!n.Woke&&n.W==0&&(group.Length==1?n.V==default:Length(n.V)<=RestLinearSpeed)))continue;
+            if(!group.All(n=>!n.Woke&&(group.Length==1?n.W==0&&n.V==default:
+                Length(n.V)<=RestLinearSpeed&&Math.Abs(n.W)<=RestAngularSpeed&&Math.Abs(n.W)*n.Shape.Radius<=RestLinearSpeed)))continue;
             double seconds=Math.Min(.5,group.Min(n=>n.Input.RestSeconds)+dt);
             bool sleep=seconds>=.5-1e-12;
-            foreach(var n in group){resting.Add(n);n.RestSeconds=seconds;n.Sleeping=sleep;if(sleep)n.V=default;}
+            foreach(var n in group){resting.Add(n);n.RestSeconds=seconds;n.Sleeping=sleep;if(sleep){n.V=default;n.W=0;}}
         }
         foreach(var n in nodes)if(!resting.Contains(n)){n.RestSeconds=0;n.Sleeping=false;}
         var result=nodes.Select(n=>n.Commit()).ToArray();
@@ -642,6 +712,6 @@ internal static class AngularContactSolver
             if(x.Right<y.Left||y.Right<x.Left||x.Top<y.Bottom||y.Top<x.Bottom)continue;
             if(RotatedCollision.Query(a,b).Separation < -PenetrationTolerance)throw new InvalidOperationException("Unresolved angular endpoint penetration; tick not committed.");
         }
-        return new(result,contacts,steps,platformContacts,projectionPasses,mixedContacts,characterContacts,VelocityConstraintVisits:velocityVisits);
+        return new(result,contacts,steps,platformContacts,projectionPasses,mixedContacts,characterContacts,VelocityConstraintVisits:velocityVisits,RestImpulses:nextRestImpulses,WarmStarts:warmStarts);
     }
 }

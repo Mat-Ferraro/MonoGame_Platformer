@@ -106,7 +106,7 @@ public sealed class LdtkConnectedWorldCatalog
                 }
             }
             WorldDefinition world = new(levelId, imported.World.StaticColliders.Concat(context.ShapedTerrain).ToArray(),
-                context.Platforms, context.Spawns, context.Triggers);
+                context.Platforms, context.Spawns, context.Triggers,context.MovementLaunchZones);
             var resolved = imported with { World = world };
             levels.Add(levelId, new LdtkConnectedLevel(resolved,
                 new ReadOnlyDictionary<string, string>(context.Entrances),

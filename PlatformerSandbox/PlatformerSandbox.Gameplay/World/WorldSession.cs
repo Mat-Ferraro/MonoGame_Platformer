@@ -1,3 +1,4 @@
+using PlatformerSandbox.Gameplay.Combat;
 using PlatformerSandbox.Simulation.Physics;
 using PlatformerSandbox.Foundation.Spatial;
 using PlatformerSandbox.Foundation.Performance;
@@ -21,7 +22,12 @@ namespace PlatformerSandbox.Gameplay.World;
 /// </summary>
 public readonly record struct WorldPlayerCommand(
     int PlayerId, HorizontalDirection Direction,
-    bool JumpPressed = false, bool JumpReleased = false);
+    bool JumpPressed = false, bool JumpReleased = false)
+{
+    public AdvancedMovementInput Advanced { get; init; }
+    public CombatInput CombatInput { get; init; }
+    public double CombatHealing { get; init; }
+}
 
 /// <summary>Read-only, player-attributed committed world state.</summary>
 public readonly record struct WorldPlayerSnapshot(
@@ -29,6 +35,7 @@ public readonly record struct WorldPlayerSnapshot(
     bool IsJumping, int? MovingSupportId, int JumpsStarted,
     bool JumpStartedThisTick)
 {
+    public AdvancedMovementSnapshot Advanced { get; init; }
     public int SurfaceSubsteps { get; init; }
     public WorldLifeStatus Life { get; init; }
     public bool IsDead => Life.IsDead;
@@ -44,6 +51,7 @@ public sealed record WorldStepResult(
     /// Nonempty ONLY on a successfully committed Step result. A Snapshot()
     /// call cannot replay events. Each result owns a defensive, read-only copy.
     /// </summary>
+    public IReadOnlyList<CombatEvent> CombatEvents { get; init; } = Array.Empty<CombatEvent>();
     public IReadOnlyList<WorldGameplayEvent> Events { get; init; } =
         Array.Empty<WorldGameplayEvent>();
 }
@@ -114,7 +122,8 @@ public sealed class WorldSession
     private readonly double _gravityAcceleration;
     private readonly JumpReleaseConstraints? _releaseConstraints;
     private readonly JumpDescentConstraints _descentConstraints;
-    private readonly JumpTimingConstraints _jumpTimingConstraints;
+    private JumpTimingConstraints _jumpTimingConstraints;
+    private readonly JumpTimingConstraints _defaultJumpTimingConstraints;
     private readonly CollisionAssistancePolicy _assistancePolicy;
     private SimulationFaultPolicy _faultPolicy;
 
@@ -173,7 +182,7 @@ public sealed class WorldSession
         _gravityAcceleration = gravityAcceleration;
         _releaseConstraints = releaseConstraints;
         _descentConstraints = descentConstraints;
-        _jumpTimingConstraints = jumpTimingConstraints ?? new JumpTimingConstraints(0.10, 0.10);
+        _defaultJumpTimingConstraints = _jumpTimingConstraints = jumpTimingConstraints ?? new JumpTimingConstraints(0.10, 0.10);
         _assistancePolicy = assistancePolicy ?? CollisionAssistancePolicy.Disabled;
         _faultPolicy = faultPolicy ?? SimulationFaultPolicy.Development;
         FixedStepSeconds = fixedStepSeconds;
@@ -214,6 +223,7 @@ public sealed class WorldSession
     }
 
     public WorldDefinition? Definition => _definition;
+    public CombatWorld? Combat { get; set; }
     public WorldCrushPolicy CrushPolicy { get; private set; } = WorldCrushPolicy.Throw;
     public WorldRespawnSettings RespawnSettings { get; private set; } = new();
     public void ConfigureCrushLifecycle(WorldCrushPolicy policy,WorldRespawnSettings settings)
@@ -254,11 +264,39 @@ public sealed class WorldSession
     private int PropColliderId(int id)
     {
         int mapped=int.MaxValue-id;
-        if(mapped<0||_staticColliders.Any(c=>c.Id==mapped)||_platforms.Any(p=>p.Id==mapped))
+        if(mapped<0||_staticColliders.Any(c=>c.Id==mapped)||_platforms.Any(p=>p.Id==mapped)||MovementLaunchZones.Any(z=>z.Kind==MovementLaunchKind.OneWay&&z.Id==mapped))
             throw new InvalidOperationException("Prop adapter ID conflicts with authored collider ID.");
         return mapped;
     }
-    public bool UsesSurfaceLocomotion => _staticColliders.Any(c=>c.IsShapeOnly)||_platforms.Any(p=>p.IsShapeOnly);
+    private Dictionary<int,SegmentedRope> _ropes=new();
+    public SegmentedRope? GetSegmentedRope(int id)=>_ropes.TryGetValue(id,out var rope)?rope:null;
+    public AdvancedMovementSettings? AdvancedSettings { get; private set; }
+    public IReadOnlyList<MovementLaunchZone> MovementLaunchZones { get; private set; }=Array.Empty<MovementLaunchZone>();
+    public void ConfigureAdvancedMovement(AdvancedMovementSettings settings,IEnumerable<MovementLaunchZone>? zones=null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);settings.Validate();
+        var entries=zones?.OrderBy(z=>z.Id).ToArray()??[];
+        if(entries.Any(z=>z.Id<=0||!z.Bounds.IsValid||!Enum.IsDefined(z.Kind)||!TraversalGeometry.Valid(z)||!double.IsFinite(z.Velocity.X)||!double.IsFinite(z.Velocity.Y))||entries.Select(z=>z.Id).Distinct().Count()!=entries.Length)throw new ArgumentException("Invalid movement launch zones.");
+        if(entries.Any(z=>z.Kind==MovementLaunchKind.OneWay&&(_staticColliders.Any(c=>c.Id==z.Id)||_platforms.Any(p=>p.Id==z.Id))))throw new ArgumentException("One-way platform ID conflicts with solid geometry.");
+        if(AdvancedSettings is null&&(_players.Count!=0||DynamicBodies is not null))throw new InvalidOperationException("Enable advanced movement before adding players or bodies.");
+        var nextRopes=new Dictionary<int,SegmentedRope>();
+        foreach(var zone in entries.Where(z=>TraversalGeometry.IsPersistentSwing(z.Kind)))
+            nextRopes.Add(zone.Id,_ropes.TryGetValue(zone.Id,out var existing)&&existing.Definition==zone?existing:new SegmentedRope(zone));
+        foreach(var zone in entries.Where(z=>z.Kind==MovementLaunchKind.GrappleSwing))
+            if(_ropes.TryGetValue(zone.Id,out var active)&&active.Definition==zone)nextRopes.Add(zone.Id,active);
+        _ropes=nextRopes;
+        var timing=new JumpTimingConstraints(settings.CoyoteTimeSeconds??_defaultJumpTimingConstraints.CoyoteTimeSeconds,
+            settings.JumpBufferSeconds??_defaultJumpTimingConstraints.JumpBufferSeconds);
+        if(timing!=_jumpTimingConstraints)
+        {
+            _jumpTimingConstraints=timing;
+            foreach(var player in _players.Values)player.JumpTiming=new BufferedJumpInput(timing);
+        }
+        AdvancedSettings=settings;MovementLaunchZones=Array.AsReadOnly(entries);
+        foreach(var player in _players.Values)player.Motor.EnableAdvancedMovement(settings,entries);
+        InvalidatePlayerViews();
+    }
+    public bool UsesSurfaceLocomotion => AdvancedSettings is not null||_staticColliders.Any(c=>c.IsShapeOnly)||_platforms.Any(p=>p.IsShapeOnly);
     public double SurfaceMaxSlopeDegrees { get; set; } = 45;
     private IReadOnlyList<StaticAabbCollider> CharacterGeometry(DynamicBodyState[] props)=>props.Length==0?_characterStatic:
         SpatialColliderSet.Wrap(_characterStatic.Concat(props.Where(b=>!b.Settings.RotationEnabled).Select(b=>new StaticAabbCollider(PropColliderId(b.Id.LocalId),b.Bounds))).ToArray());
@@ -450,8 +488,15 @@ public sealed class WorldSession
         if (inputSourceId is int source &&
             (source <= 0 || _players.Values.Any(p => p.Id != playerId && p.InputSourceId == source)))
             throw new ArgumentException("Input source already assigned or invalid.", nameof(inputSourceId));
+        if(player.InputSourceId!=inputSourceId)ClearPendingPlayerInput(playerId);
         player.InputSourceId = inputSourceId;
         InvalidatePlayerViews();
+    }
+
+    public void ClearPendingPlayerInput(int playerId)
+    {
+        var player=_players[playerId];
+        player.JumpTiming.Reset();player.Motor.ClearPendingAdvancedInput();if(playerId==1)Combat?.ClearInput(1);InvalidatePlayerViews();
     }
 
     /// <summary>Change a future respawn destination without moving the player.</summary>
@@ -633,13 +678,17 @@ public sealed class WorldSession
         IReadOnlyList<CharacterAbilityRequest> abilityRequests,
         IReadOnlyList<WorldMotionRequest> motionRequests)
     {
+        if(Combat is not null&&(!HasPlayer(1)||Combat.Tick!=WorldTick))throw new InvalidOperationException("Combat clock or player registration is not synchronized.");
+        var combatCommand=Combat is null?default:commands.FirstOrDefault(c=>c.PlayerId==1);
+        if(Combat is not null&&(!double.IsFinite(combatCommand.CombatHealing)||combatCommand.CombatHealing<0||!Enum.IsDefined(combatCommand.CombatInput.Direction)))throw new ArgumentException("Invalid combat command.");
+        WorldStepResult CompleteCombat(WorldStepResult result)=>Combat is null?result:result with {CombatEvents=WorldCombatAdapter.Advance(this,result,combatCommand.CombatInput,combatCommand.CombatHealing)};
         // The character motor and prop solver see the same staged playback.
         // Recovery is attempted only at a fixed tick boundary. If the return
         // leg is also blocked, pause again and retry after a fresh delay.
         bool canCompress=DynamicBodies is { } dynamics&&dynamics.Bodies.Any(DynamicBodyWorld.PlatformSolid)&&_platforms.Length>0;
         if(!canCompress&&_propObstructedPlatforms.Count==0)
-            return StepAttempt(commands,stateRequests,abilityRequests,motionRequests,out _) ??
-                throw new InvalidOperationException("Unexpected platform compression with no recoverable platform.");
+            return CompleteCombat(StepAttempt(commands,stateRequests,abilityRequests,motionRequests,out _) ??
+                throw new InvalidOperationException("Unexpected platform compression with no recoverable platform."));
         long tick=WorldTick;
         var restore=new List<Action>();var stopped=new HashSet<int>();var recovering=new List<int>();
         try
@@ -663,7 +712,7 @@ public sealed class WorldSession
                     foreach(int id in stopped)_propObstructedPlatforms[id]=tick;
                     PropPlatformStops+=stopped.Count;
                     PropPlatformRecoveryAttempts+=recovering.Count;
-                    return result;
+                    return CompleteCombat(result);
                 }
                 if(blocked is null||WorldTick!=tick)throw new InvalidOperationException("Invalid uncommitted compression outcome.");
                 bool progress=false;
@@ -919,6 +968,59 @@ public sealed class WorldSession
                 }
             }
         }
+        // Ropes are staged alongside players; rejected world attempts never advance them.
+        var stagedRopes=_ropes;
+        if(AdvancedSettings is { } ropeSettings&&MovementLaunchZones.Any(z=>TraversalGeometry.IsSwing(z.Kind)))
+        {
+            stagedRopes=new Dictionary<int,SegmentedRope>();
+            var ropeSolids=_staticColliders.Select(c=>c.CollisionShape??RotatedShape.FromAabb(c.Bounds))
+                .Concat(_platforms.Select(p=>p.Evaluate(end)).Select(p=>p.CollisionShape??RotatedShape.FromAabb(p.Bounds)))
+                .Concat(predictedShapes.Values).ToArray();
+            // Dynamic swing grapples use the same immutable chain as authored
+            // swings. Build candidates in the staged transaction; only accepted
+            // active grapple chains survive commit. A target hosts one chain.
+            var chains=new Dictionary<int,SegmentedRope>(_ropes);
+            foreach(var p in _players.Values.OrderBy(p=>p.Id))
+            {
+                if(p.Life.IsDead||_pendingDeaths.Contains(p.Id)||!p.Motor.CanAcquireRope||
+                    !inputByPlayer.TryGetValue(p.Id,out var input)||!input.Advanced.GrabHeld||input.JumpPressed||ropeSettings.DashEnabled&&input.Advanced.DashPressed)continue;
+                foreach(var zone in MovementLaunchZones.Where(z=>z.Kind==MovementLaunchKind.GrappleSwing&&TraversalGeometry.Enabled(z.Kind,ropeSettings)))
+                {
+                    if(chains.ContainsKey(zone.Id))continue;
+                    double r=TraversalGeometry.Length(p.Motor.Bounds.Center-TraversalGeometry.Anchor(zone));
+                    if(r>=.8&&r<=zone.Velocity.X&&p.Motor.CanReachSwingAnchor(TraversalGeometry.Anchor(zone)))
+                        chains.Add(zone.Id,new SegmentedRope(zone,p.Motor.Bounds.Center));
+                }
+            }
+            // The provisional acquisition affects at most one rope for each player.
+            // Actual motor target selection still checks current geometry and clearance.
+            var reachingRopes=new Dictionary<int,(int Id,double Grip)>();
+            foreach(var p in _players.Values.OrderBy(p=>p.Id))
+            {
+                if(p.Life.IsDead||_pendingDeaths.Contains(p.Id)||!p.Motor.CanAcquireRope||
+                    !inputByPlayer.TryGetValue(p.Id,out var input)||!input.Advanced.GrabHeld||input.JumpPressed||ropeSettings.DashEnabled&&input.Advanced.DashPressed)continue;
+                var candidates=chains.Where(r=>TraversalGeometry.Enabled(r.Value.Definition.Kind,ropeSettings))
+                    .Select(r=>(Id:r.Key,Chain:r.Value,Hit:r.Value.ClosestGrip(p.Motor.Bounds.Center)))
+                    .Where(r=>r.Hit.Distance<=ropeSettings.TraversalGrabReach&&p.Motor.CanReachSwingAnchor(r.Chain.Definition.Kind==MovementLaunchKind.GrappleSwing?TraversalGeometry.Anchor(r.Chain.Definition):r.Chain.Position(r.Hit.Grip)))
+                    .OrderBy(r=>r.Chain.Definition.Kind==MovementLaunchKind.GrappleSwing?1:0)
+                    .ThenBy(r=>r.Chain.Definition.Kind==MovementLaunchKind.GrappleSwing?TraversalGeometry.Length(p.Motor.Bounds.Center-TraversalGeometry.Anchor(r.Chain.Definition)):r.Hit.Distance).ThenBy(r=>r.Id).ToArray();
+                if(candidates.Length>0)reachingRopes.Add(p.Id,(candidates[0].Id,candidates[0].Hit.Grip));
+            }
+            foreach(var entry in chains.OrderBy(e=>e.Key))
+            {
+                var actors=_players.Values.Where(p=>!p.Life.IsDead&&!_pendingDeaths.Contains(p.Id)).Select(p=>
+                {
+                    var input=inputByPlayer.TryGetValue(p.Id,out var command)?command:default;
+                    var state=p.Motor.AdvancedMovement;
+                    // Do not push our own rope with the character collider on the acquisition
+                    // tick or while a grip is retained. It is an attachment, not a solid wall.
+                    bool gripping=TraversalGeometry.Enabled(entry.Value.Definition.Kind,ropeSettings)&&input.Advanced.GrabHeld&&state.AttachmentId==entry.Key&&!input.JumpPressed&&!(ropeSettings.DashEnabled&&input.Advanced.DashPressed);
+                    bool reaching=reachingRopes.TryGetValue(p.Id,out var candidate)&&candidate.Id==entry.Key;
+                    return new RopeActor(p.Motor.Bounds,p.Motor.Velocity,gripping?state.RopeGrip:reaching?candidate.Grip:-1,gripping?input.Advanced.AimX:0,reaching);
+                }).ToArray();
+                stagedRopes.Add(entry.Key,entry.Value.Advance(end-start,_gravityAcceleration,ropeSettings,ropeSolids,actors));
+            }
+        }
         var pushes=new Dictionary<int,Vector2D>();
         var surfacePushes=new List<SurfaceCharacterPush>();
         void ClearPlayerContacts(PlayerState player,Vector2D position)
@@ -960,6 +1062,7 @@ public sealed class WorldSession
                 ? proposed
                 : new WorldPlayerCommand(player.Id, HorizontalDirection.Neutral);
             CharacterMovementController motor = player.Motor.Fork();
+            motor.SetSegmentedRopes(stagedRopes);
             // A top-landing candidate uses the same continuous sweep and
             // remaining-tick ride as an authored elevator. All other props
             // remain ordinary solid character colliders.
@@ -1022,7 +1125,7 @@ public sealed class WorldSession
                     CharacterStateSnapshot beforeAbility = states.Snapshot;
                     CharacterAbilityRejection abilityRejection =
                         request.Kind == CharacterAbilityRequestKind.Activate
-                            ? abilities.Activate(request.AbilityId, states)
+                            ? (AdvancedSettings is not null&&request.AbilityId==CharacterAbilityId.Pulse?CharacterAbilityRejection.ActionBusy:abilities.Activate(request.AbilityId, states))
                             : abilities.Cancel(request.AbilityId, states);
                     if (abilityRejection != CharacterAbilityRejection.None)
                         Emit(WorldGameplayEventKind.AbilityRejected, player.Id,
@@ -1068,8 +1171,11 @@ public sealed class WorldSession
             if (blocked) buffer.Reset();
             // Preserve a real support-loss edge if a previously ridden prop was removed.
             bool wasGrounded = motor.IsGrounded || (player.Motor.HasTransientMovingGeometry && player.Motor.IsGrounded);
+            bool dropRequested=!blocked&&AdvancedSettings is not null&&command.JumpPressed&&command.Advanced.Crouch&&motor.CanDropThrough;
+            if(dropRequested)buffer.Reset();
             JumpInputPlan plan = buffer.Plan(start, motor.IsGrounded, motor.IsJumping,
-                !blocked && command.JumpPressed, command.JumpReleased);
+                !blocked && !dropRequested && command.JumpPressed, command.JumpReleased);
+            if(AdvancedSettings is not null){if(blocked)motor.CancelAdvancedMovement();motor.SetAdvancedInput(blocked?default:command.Advanced with { JumpPressed=command.JumpPressed });}
             CharacterControlStepResult step = motor.StepOnWorldTimelineOutcome(
                     start, end, blocked ? HorizontalDirection.Neutral : command.Direction,
                     plan.StartJump, command.JumpReleased || plan.ReleaseOnStart,
@@ -1191,7 +1297,10 @@ public sealed class WorldSession
                     pushes[prop.Id.LocalId]=prior+new Vector2D(direction*CharacterPushForce,0);
                 }
             }
-            buffer.Commit(plan, end, wasGrounded, step.IsGrounded, step.JumpStarted);
+            if(dropRequested||motor.AdvancedMovement.WaterId!=0||motor.AdvancedMovement.Mode==AdvancedMovementMode.WaterExit||motor.AdvancedMovement.AttachmentId!=0||command.JumpPressed&&AdvancedSettings is not null&&motor.AdvancedMovement.Mode is (AdvancedMovementMode.WallJump or AdvancedMovementMode.Mantle or AdvancedMovementMode.LedgeHang or AdvancedMovementMode.TraversalRelease))buffer.Reset();
+            else buffer.Commit(plan, end, wasGrounded, step.IsGrounded, step.JumpStarted);
+            if(AdvancedSettings is not null&&motor.AdvancedMovement.Mode!=player.Motor.AdvancedMovement.Mode)
+                Emit(WorldGameplayEventKind.MovementModeChanged,player.Id,step.Bounds.Center,intensity:(int)motor.AdvancedMovement.Mode);
             CharacterStateSnapshot beforeCompletion = states.Snapshot;
             states.CompleteTick(step.IsGrounded, RelativeStateVelocity(motor, end));
             motion.CompleteTick();
@@ -1275,6 +1384,9 @@ public sealed class WorldSession
         }
         foreach(var entry in stagedLife) _players[entry.Key].Life=entry.Value;
         _pendingDeaths.Clear();
+        foreach(int id in stagedRopes.Where(r=>r.Value.Definition.Kind==MovementLaunchKind.GrappleSwing&&
+            !_players.Values.Any(p=>!p.Life.IsDead&&p.Motor.AdvancedMovement.AttachmentId==r.Key)).Select(r=>r.Key).ToArray())stagedRopes.Remove(id);
+        _ropes=stagedRopes;
         WorldTick = nextTick;
         _committedSnapshot = null;
         _triggerInside.Clear();
@@ -1354,6 +1466,7 @@ public sealed class WorldSession
         initialWorldTimeSeconds: time);
         if(UsesSurfaceLocomotion)
             motor.UseSurfaceGeometry(_staticColliders.Concat(CharacterSolidProps().Select(p=>StaticAabbCollider.FromShape(PropColliderId(p.Id.LocalId),p.Shape))).ToArray(),_platforms,SurfaceMaxSlopeDegrees);
+        if(AdvancedSettings is not null)motor.EnableAdvancedMovement(AdvancedSettings,MovementLaunchZones);
         return motor;
     }
 
@@ -1366,6 +1479,7 @@ public sealed class WorldSession
             motor.JumpsStarted, !dead&&player.LastJumpStarted)
         {
             Life=player.Life,
+            Advanced=dead?default:motor.AdvancedMovement,
             SurfaceSubsteps=dead?0:motor.LastSurfaceSubsteps,
             State = player.States.Snapshot,
             Motion = player.Motion.Snapshot(player.Abilities.HasPrimaryAction,

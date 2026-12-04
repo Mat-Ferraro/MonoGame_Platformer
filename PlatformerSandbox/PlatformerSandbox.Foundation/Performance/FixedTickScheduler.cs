@@ -17,6 +17,8 @@ public sealed class FixedTickScheduler
     public double PendingMilliseconds => _pending * (1000.0 / (TickUnits * TickRate));
     public double DiscardedMilliseconds { get; private set; }
     public long OverloadUpdates { get; private set; }
+    /// <summary>Presentation only; clamp to committed endpoint during backlog.</summary>
+    public double RenderAlpha => Math.Min(1,_pending/(double)TickUnits);
     public bool HasDueTick => _pending >= TickUnits;
     public void BeginUpdate(TimeSpan elapsed)
     {

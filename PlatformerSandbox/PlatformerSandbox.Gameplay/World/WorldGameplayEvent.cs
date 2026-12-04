@@ -30,7 +30,8 @@ public enum WorldGameplayEventKind
     EnvironmentMotionChanged,
     HorizontalImpulseApplied,
     PlayerCrushed,
-    PlayerDied
+    PlayerDied,
+    MovementModeChanged
 }
 
 /// <summary>

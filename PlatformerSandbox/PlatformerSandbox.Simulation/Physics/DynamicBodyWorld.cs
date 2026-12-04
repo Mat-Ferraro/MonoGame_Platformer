@@ -111,6 +111,25 @@ public sealed class DynamicBodyWorld
     public bool UnifiedContactDomainEnabled { get; private set; }
     public bool AutomaticContactDomainSelection { get; }
     private long _revision;
+    private long _restCacheRevision=-1;
+    private double _restCacheEnd,_restCacheDt,_restCacheGravity;
+    private IReadOnlyDictionary<AngularContactSolver.WarmKey,double>? _restCache;
+    public int LastRestWarmStarts { get; private set; }
+    public int CachedRestContacts => _restCacheRevision==_revision?_restCache?.Count??0:0;
+    // Opt in for automatic-domain worlds until the A/B benchmark establishes
+    // a benefit on target hardware. Existing accepted worlds keep cold solves.
+    public bool RestWarmStartingEnabled { get; private set; }
+    public void SetRestWarmStarting(bool enabled)
+    {
+        if(RestWarmStartingEnabled==enabled)return;
+        RestWarmStartingEnabled=enabled;_restCache=null;LastRestWarmStarts=0;_revision++;
+    }
+    private void CommitRestCache(AngularContactSolver.Result result,double dt,double gravity,double end,bool safe)
+    {
+        LastRestWarmStarts=result.WarmStarts;
+        _restCache=safe?result.RestImpulses:null;
+        _restCacheRevision=_revision;_restCacheEnd=end;_restCacheDt=dt;_restCacheGravity=gravity;
+    }
     public bool LastStepReusedShapePrediction { get; private set; }
     public long ReusedShapePredictions { get; private set; }
     public int LastSurfaceImpulsePushes { get; private set; }
@@ -455,6 +474,9 @@ public sealed class DynamicBodyWorld
         var legacy = _bodies.Values.Where(b=>!b.Settings.AngularContacts).ToArray();
         var activeAngular=_bodies.Values.Where(b=>b.Settings.AngularContacts).ToArray();
         if((platforms?.Any(p=>p.IsShapeOnly)??false)&&legacy.Any(PlatformSolid))throw new InvalidOperationException("Shaped platforms require shared-solver solid bodies.");
+        bool cacheRest=AutomaticContactDomainSelection&&RestWarmStartingEnabled&&(pushes?.Count??0)==0;
+        var restSeed=cacheRest&&_restCacheRevision==_revision&&_restCacheEnd==startTime&&
+            Math.Abs(_restCacheDt-dt)<=1e-12&&_restCacheGravity==gravity?_restCache:null;
         bool reused=trace is null&&prepared is not null&&CanReuse(prepared,dt,gravity,startTime,platforms,characters,pushes,riderPairs);
         if(reused)
         {
@@ -468,7 +490,7 @@ public sealed class DynamicBodyWorld
             {
                 if(trace is not null)foreach(var b in activeAngular)if(trace.TryGetValue(b.Id.LocalId,out var points))points.Clear();
                 if(shapeTrace is not null)foreach(var b in activeAngular)if(shapeTrace.TryGetValue(b.Id.LocalId,out var shapePoints))shapePoints.Clear();
-                angular=AngularContactSolver.Advance(activeAngular,_terrain,Materials,Surface,Solid,PairSolid,dt,gravity,platforms,startTime,characters,riderPairs,trace,shapeTrace);
+                angular=AngularContactSolver.Advance(activeAngular,_terrain,Materials,Surface,Solid,PairSolid,dt,gravity,platforms,startTime,characters,riderPairs,trace,shapeTrace,restSeed,cacheRest);
                 if(angular.Compression is not { } blocked)break;
                 if(blocked.BodyIds.Any(id=>Get(id).Settings.CrushResponse==RigidBodyCrushResponse.StopPlatform))return blocked;
                 int id=blocked.BodyIds.First();
@@ -564,7 +586,9 @@ public sealed class DynamicBodyWorld
             PlatformContacts=nextPlatformContacts;DestroyedByPlatform=nextDestroyed;LastPlatformDestroyedBodyIds=Array.AsReadOnly(destroyed.OrderBy(id=>id).ToArray());Metrics=nextMetrics;PairContacts=nextPairs;LargestContactIsland=result.LargestIsland;
             CharacterBoundaryImpacts=nextCharacterImpacts;CharacterPushes=nextPushes;CoupledEventIterations=nextIterations;
             LastSurfaceImpulsePushes=appliedSurfacePushes;LastSurfaceImpulseContacts=impulseContacts;
-            FinishStep(start,reused,prepared);return null;
+            FinishStep(start,reused,prepared);
+            CommitRestCache(angular,dt,gravity,startTime+dt,(cacheRest||reused)&&destroyed.Count==0&&appliedSurfacePushes==0);
+            return null;
         }
         if(trace is not null)return null;
         var staged=new SortedDictionary<int,DynamicBodyState>();long sweeps=0,contacts=0;
@@ -632,6 +656,7 @@ public sealed class DynamicBodyWorld
         PlatformContacts=nextPlatformTotal;DestroyedByPlatform=nextDestroyedTotal;
         LastPlatformDestroyedBodyIds=Array.AsReadOnly(angularDestroyed.OrderBy(id=>id).ToArray());Metrics=metrics;LargestContactIsland=0;CharacterPushes=nextSurfacePushes;CharacterBoundaryImpacts=nextAngularCharacterImpacts;
         LastSurfaceImpulsePushes=appliedSurfacePushes;LastSurfaceImpulseContacts=impulseContacts;FinishStep(start,reused,prepared);
+        CommitRestCache(angular,dt,gravity,startTime+dt,(cacheRest||reused)&&angularDestroyed.Count==0&&appliedSurfacePushes==0);
         return null;
     }
     private void FinishStep(long start,bool reused,PreparedShapeStep? prepared)

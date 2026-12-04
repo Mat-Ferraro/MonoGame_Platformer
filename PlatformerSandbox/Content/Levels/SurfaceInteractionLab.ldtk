@@ -2645,6 +2645,112 @@
               ],
               "__worldX": 2784,
               "__worldY": 640
+            },
+            {
+              "__identifier": "RigidSurface",
+              "__grid": [
+                33,
+                53
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [],
+              "__tile": null,
+              "__smartColor": "#49B0B7",
+              "iid": "57fa5630-1656-5122-ae15-8cc3bc7e1fd8",
+              "width": 96,
+              "height": 48,
+              "defUid": 6000,
+              "px": [
+                528,
+                848
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "ColliderId",
+                  "__type": "Int",
+                  "__value": 8118,
+                  "__tile": null,
+                  "defUid": 4050,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityX",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4051,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "VelocityY",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 4052,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "TravelSeconds",
+                  "__type": "Float",
+                  "__value": 3,
+                  "__tile": null,
+                  "defUid": 4053,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Shape",
+                  "__type": "String",
+                  "__value": "CompoundBoxes",
+                  "__tile": null,
+                  "defUid": 6001,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngleDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6002,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "AngularTravelDegrees",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6003,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "Vertices",
+                  "__type": "String",
+                  "__value": "[[0,-0.5,1.5,0.25,0],[-1.25,0.25,0.25,0.5,0],[1.25,0.25,0.25,0.5,0]]",
+                  "__tile": null,
+                  "defUid": 6004,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "ContinuousSpinDegreesPerSecond",
+                  "__type": "Float",
+                  "__value": 0,
+                  "__tile": null,
+                  "defUid": 6100,
+                  "realEditorValues": []
+                },
+                {
+                  "__identifier": "WaypointOffsets",
+                  "__type": "String",
+                  "__value": "[]",
+                  "__tile": null,
+                  "defUid": 6101,
+                  "realEditorValues": []
+                }
+              ],
+              "__worldX": 528,
+              "__worldY": 848
             }
           ]
         },

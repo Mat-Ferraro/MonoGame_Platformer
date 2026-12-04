@@ -7,6 +7,7 @@ using PlatformerSandbox.Gameplay.GameFlow;
 using PlatformerSandbox.Gameplay.World;
 using PlatformerSandbox.Simulation.MovingPlatforms;
 using PlatformerSandbox.Simulation.Physics;
+using PlatformerSandbox.Simulation.CharacterMotor;
 using PlatformerSandbox.Simulation.Collision.Detection;
 
 namespace PlatformerSandbox.Gameplay.Content;
@@ -109,6 +110,11 @@ public sealed class LdtkEntityImportContext
     internal List<MovingPlatformTrajectory> Platforms { get; } = new();
     internal List<StaticAabbCollider> ShapedTerrain { get; } = new();
     internal List<WorldTriggerDefinition> Triggers { get; } = new();
+    internal List<MovementLaunchZone> MovementLaunchZones { get; } = new();
+    public void AddMovementLaunchZone(MovementLaunchZone zone)
+    {
+        AddTrigger(zone.Id,zone.Kind==MovementLaunchKind.Water?"WaterVolume":"MovementLaunch",zone.Bounds);MovementLaunchZones.Add(zone);
+    }
     internal Dictionary<string, string> Entrances { get; } = new(StringComparer.Ordinal);
     internal Dictionary<int, LdtkExitLink> Exits { get; } = new();
     internal Dictionary<int, LdtkCheckpointLink> Checkpoints { get; } = new();
@@ -153,6 +159,10 @@ public sealed class LdtkEntityImportContext
         else if(continuousSpin!=0)Platforms.Add(MovingPlatformTrajectory.ForContinuousRotation(id,shape,offset,duration,continuousSpin));
         else if(offset==Vector2D.Zero&&angularTravel==0)ShapedTerrain.Add(StaticAabbCollider.FromShape(id,shape));
         else Platforms.Add(MovingPlatformTrajectory.ForShape(id,shape,offset,duration,angularTravel));
+    }
+    public void AddStaticCompound(int firstId,CompoundGeometry compound,Vector2D center,double angle)
+    {
+        ShapedTerrain.AddRange(compound.CreateStaticFixtures(firstId,center,angle));
     }
     private void AddTrigger(int id, string kind, Aabb bounds)
     {
@@ -211,6 +221,33 @@ public sealed class LdtkEntityImportRegistry
         registry.Register("WindZone", (c, e) =>
             c.AddWind(e.PositiveId("TriggerId"), e.Bounds,
                 e.Number("SpeedPercent", -150, 150) / 100.0));
+        registry.Register("WaterVolume",(c,e)=>
+        {
+            c.AddMovementLaunchZone(new MovementLaunchZone(e.PositiveId("TriggerId"),MovementLaunchKind.Water,e.Bounds,
+                new Vector2D(e.OptionalNumber("CurrentVelocityX",-20,20),e.OptionalNumber("CurrentVelocityY",-20,20)))
+            { Water=new WaterMovementProfile{
+                Buoyancy=e.OptionalNumber("Buoyancy",-10,10,5),
+                LinearDrag=e.OptionalNumber("LinearDrag",0,30,3),
+                SwimMaxSpeed=e.OptionalNumber("SwimMaxSpeed",.1,30,5),
+                SwimAcceleration=e.OptionalNumber("SwimAcceleration",.1,100,24),
+                SurfaceJumpEnabled=e.OptionalNumber("SurfaceJumpEnabled",0,1,1)==1,
+                SurfaceJumpSpeed=e.OptionalNumber("SurfaceJumpSpeed",.1,30,11)} });
+        });
+        registry.Register("MovementLaunch",(c,e)=>
+        {
+            if(!Enum.TryParse<MovementLaunchKind>(e.RequiredString("Kind"),false,out var kind)||!Enum.IsDefined(kind)||kind==MovementLaunchKind.Water)throw new ArgumentException("Unknown movement launch kind; use WaterVolume for water.");
+            double segments=e.OptionalNumber("SwingSegments",0,100);
+            if(segments!=Math.Truncate(segments))throw new ArgumentException("SwingSegments must be integral.");
+            c.AddMovementLaunchZone(new MovementLaunchZone(e.PositiveId("TriggerId"),kind,e.Bounds,new Vector2D(e.Number("LaunchX",-50,50),e.Number("LaunchY",-50,50)))
+            {
+                SwingSegments=(int)segments,
+                SwingStartAngleDegrees=e.OptionalNumber("SwingStartAngle",-360,360,0),
+                SwingLimitDegrees=e.OptionalNumber("SwingLimit",1,180,180),
+                SwingReturnStrength=e.OptionalNumber("SwingReturn",0,100,0),
+                SwingClimbEnabled=e.OptionalNumber("SwingClimb",0,1,1)==1,
+                SwingGrabAnywhere=e.OptionalNumber("SwingGrabAnywhere",0,1,1)==1
+            });
+        });
         registry.Register("MovingPlatform", (c, e) =>
             c.AddMovingPlatform(e.PositiveId("ColliderId"), e.Bounds,
                 new Vector2D(e.Number("VelocityX", -50, 50),
@@ -220,7 +257,29 @@ public sealed class LdtkEntityImportRegistry
         {
             var bounds=e.Bounds;double hx=bounds.Width/2,hy=bounds.Height/2;
             double angle=e.Number("AngleDegrees",-360,360)*Math.PI/180;
-            var shape=e.RequiredString("Shape") switch
+            string kind=e.RequiredString("Shape");
+            if(kind=="CompoundBoxes")
+            {
+                // Reuse the existing string field for the explicitly documented
+                // local fixture rows [x,y,halfWidth,halfHeight,angleDegrees].
+                // This is static terrain only; reject moving compounds rather
+                // than pretending their independent children are one body.
+                if(e.Number("VelocityX",-50,50)!=0||e.Number("VelocityY",-50,50)!=0||
+                    e.Number("AngularTravelDegrees",-360,360)!=0||e.OptionalNumber("ContinuousSpinDegreesPerSecond",-720,720)!=0||
+                    (JsonSerializer.Deserialize<double[][]>(e.OptionalString("WaypointOffsets","[]"))??throw new ArgumentException("Missing waypoint offsets.")).Length!=0)
+                    throw new NotSupportedException("CompoundBoxes currently supports static terrain only.");
+                var rows=JsonSerializer.Deserialize<double[][]>(e.RequiredString("Vertices"))??throw new ArgumentException("Missing compound fixtures.");
+                var compound=new CompoundGeometry(rows.Select(r=>r.Length==5&&r.All(double.IsFinite)&&r[2]>0&&r[3]>0&&r.All(v=>Math.Abs(v)<=360)
+                    ?RotatedShape.Box(new(r[0],r[1]),new(r[2],r[3]),r[4]*Math.PI/180):throw new ArgumentException("Invalid compound fixture row.")));
+                var shapes=compound.At(default,angle);
+                var envelope=new Aabb(new(shapes.Min(p=>p.Bounds.Left),shapes.Min(p=>p.Bounds.Bottom)),new(shapes.Max(p=>p.Bounds.Right),shapes.Max(p=>p.Bounds.Top)));
+                // Marker represents the complete envelope, not the centroid.
+                if(Math.Abs(envelope.Width-bounds.Width)>1e-7||Math.Abs(envelope.Height-bounds.Height)>1e-7)
+                    throw new ArgumentException("CompoundBoxes marker dimensions must match the rotated fixture envelope.");
+                c.AddStaticCompound(e.PositiveId("ColliderId"),compound,bounds.Center-envelope.Center,angle);
+                return;
+            }
+            var shape=kind switch
             {
                 "Box"=>RotatedShape.Box(bounds.Center,new(hx,hy),angle),
                 "Circle" when hx==hy=>RotatedShape.Circle(bounds.Center,hx),

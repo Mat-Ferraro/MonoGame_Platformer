@@ -1,0 +1,427 @@
+{
+  "GP01_COMBAT_BASICS_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 6,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 40,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 3,
+        "X": 11,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 60,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {
+            "Physical": 0.5
+          }
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 4,
+        "X": 16,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {
+            "Physical": 0
+          }
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 5,
+        "X": 22,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 50,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      }
+    ]
+  },
+  "GP01_HIT_DETECTION_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 7,
+        "Y": 2.3,
+        "Width": 0.7,
+        "Height": 0.6,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 3,
+        "X": 12,
+        "Y": 4.4,
+        "Width": 0.8,
+        "Height": 0.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 4,
+        "X": 17,
+        "Y": 2.9,
+        "Width": 0.5,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 5,
+        "X": 18,
+        "Y": 2.9,
+        "Width": 0.5,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 6,
+        "X": 25,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 40,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      }
+    ]
+  },
+  "GP01_HITBOX_FORGIVENESS_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 7,
+        "Y": 2.9,
+        "Width": 1,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1.15,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 3,
+        "X": 12,
+        "Y": 2.9,
+        "Width": 1,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 4,
+        "X": 18,
+        "Y": 2.9,
+        "Width": 1,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 0.85,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 5,
+        "X": 24,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      }
+    ]
+  },
+  "GP01_MELEE_COMBAT_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 6,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 70,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 3,
+        "X": 10,
+        "Y": 4.5,
+        "Width": 1,
+        "Height": 1,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 4,
+        "X": 17,
+        "Y": 2.3,
+        "Width": 1,
+        "Height": 0.6,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 5,
+        "X": 23,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 70,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      }
+    ]
+  },
+  "GP01_ATTACK_TELEGRAPHING_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 7,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true,
+        "Attack": {
+          "StartupTicks": 15,
+          "ActiveTicks": 6,
+          "RecoveryTicks": 24,
+          "BufferTicks": 0,
+          "CancelRecoveryOnMovement": false,
+          "Damage": 10,
+          "Reach": 1.8,
+          "Thickness": 1.4,
+          "HitScale": 0.9
+        }
+      },
+      {
+        "Id": 3,
+        "X": 15,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      },
+      {
+        "Id": 4,
+        "X": 24,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 100,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true,
+        "Attack": {
+          "StartupTicks": 45,
+          "ActiveTicks": 10,
+          "RecoveryTicks": 35,
+          "BufferTicks": 0,
+          "CancelRecoveryOnMovement": false,
+          "Damage": 20,
+          "Reach": 2.4,
+          "Thickness": 1.6,
+          "HitScale": 0.9
+        }
+      }
+    ]
+  },
+  "GP01_COMBAT_CHALLENGE_LAB": {
+    "Targets": [
+      {
+        "Id": 2,
+        "X": 7,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      },
+      {
+        "Id": 3,
+        "X": 14,
+        "Y": 4.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 30,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      },
+      {
+        "Id": 4,
+        "X": 22,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 40,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": false
+      },
+      {
+        "Id": 5,
+        "X": 29,
+        "Y": 4.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 50,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      },
+      {
+        "Id": 6,
+        "X": 38,
+        "Y": 2.9,
+        "Width": 1.2,
+        "Height": 1.8,
+        "Profile": {
+          "Team": "Enemy",
+          "MaxHealth": 60,
+          "HurtScale": 1.1,
+          "ImmunityTicks": 0,
+          "DamageMultipliers": {}
+        },
+        "Scripted": true
+      }
+    ]
+  }
+}

@@ -113,6 +113,54 @@
       "priority": 3,
       "maxVoices": 4,
       "loop": true
+    },
+    {
+      "id": "combat.swing",
+      "category": "Gameplay",
+      "samples": [
+        "ability"
+      ],
+      "gain": 0.55,
+      "priority": 85,
+      "pitchMin": 0.12,
+      "pitchMax": 0.12,
+      "cooldownSeconds": 0.03
+    },
+    {
+      "id": "combat.hit",
+      "category": "Gameplay",
+      "samples": [
+        "land_01"
+      ],
+      "gain": 0.8,
+      "priority": 85,
+      "pitchMin": -0.08,
+      "pitchMax": -0.08,
+      "cooldownSeconds": 0.03
+    },
+    {
+      "id": "combat.immune",
+      "category": "Gameplay",
+      "samples": [
+        "wall"
+      ],
+      "gain": 0.6,
+      "priority": 85,
+      "pitchMin": 0.18,
+      "pitchMax": 0.18,
+      "cooldownSeconds": 0.03
+    },
+    {
+      "id": "combat.defeated",
+      "category": "Gameplay",
+      "samples": [
+        "respawn"
+      ],
+      "gain": 0.75,
+      "priority": 85,
+      "pitchMin": -0.1,
+      "pitchMax": -0.1,
+      "cooldownSeconds": 0.03
     }
   ]
 }

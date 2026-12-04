@@ -132,7 +132,16 @@ public static class RotatedCollision
         var d=b.Center-a.Center;double gap=double.NegativeInfinity;Vector2D n=default;int best=0;
         // Equal orientations have duplicate separating axes; preserve the first-axis tie order.
         int axes=a.Angle==b.Angle?2:4;
-        for(int i=0;i<axes;i++)
+        if(a.Angle==0&&b.Angle==0)
+        {
+            // Exact axis-aligned SAT in the same shared manifold domain;
+            // preserve X-before-Y ties and the common witness clipping below.
+            double gx=Math.Abs(d.X)-a.HalfExtents.X-b.HalfExtents.X;
+            double gy=Math.Abs(d.Y)-a.HalfExtents.Y-b.HalfExtents.Y;
+            if(gy>gx){gap=gy;best=1;n=new(0,d.Y>=0?1:-1);}
+            else{gap=gx;n=new(d.X>=0?1:-1,0);}
+        }
+        else for(int i=0;i<axes;i++)
         {
             var axis=i switch{0=>a.AxisX,1=>a.AxisY,2=>b.AxisX,_=>b.AxisY};double p=Dot(d,axis);
             double g=Math.Abs(p)-Projection(a,axis)-Projection(b,axis);

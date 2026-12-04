@@ -213,7 +213,7 @@ public sealed partial class Game1 : Game
     private int _worldP1Respawns;
     private int _worldP2Respawns;
     private readonly LocalPlayerInputRouter _inputRouter = new();
-    private readonly MonoGameLocalInputBindings _inputBindings = new();
+    private MonoGameLocalInputBindings _inputBindings = new();
     private LocalPlayerInput? _lastPlayerInput;
     private bool _gamepadOneConnected;
     private bool _requestTestEnabled;
@@ -271,6 +271,7 @@ public sealed partial class Game1 : Game
 
     protected override void Initialize()
     {
+        _inputBindings=MonoGameLocalInputBindings.Load(CmInputPath);
         _previousUiMouseLeftDown = Mouse.GetState().LeftButton == ButtonState.Pressed;
         _previousKeyboard = Keyboard.GetState();
         _previousGamepad = GamePad.GetState(PlayerIndex.One);
@@ -786,6 +787,7 @@ public sealed partial class Game1 : Game
         GamePadState gamepadState = GamePad.GetState(PlayerIndex.One);
         LocalDeviceInput keyboard = _inputBindings.CaptureKeyboard(keys);
         LocalDeviceInput gamepad = _inputBindings.CaptureGamepad(gamepadState);
+        if(_gamepadOneConnected!=gamepad.IsConnected&&_inputRouter.Source==LocalInputSource.GamepadOne)ClearCmInput();
         _gamepadOneConnected = gamepad.IsConnected;
         // Presentation-only debug overlay cycle. Available in every gameplay
         // scene without consuming movement, ability or menu input.
@@ -810,6 +812,7 @@ public sealed partial class Game1 : Game
         bool panelCaptured = panelHandled || panelWasFocused || _labControls.Focused;
         if (panelCaptured)
         {
+            if(!_labInputWasCaptured)ClearCmInput();
             // Leave authoritative simulation running, but never route UI input to the player.
             keyboard = new LocalDeviceInput(true,false,false,false);
             gamepad = new LocalDeviceInput(gamepad.IsConnected,false,false,false);
@@ -818,7 +821,7 @@ public sealed partial class Game1 : Game
             _inputRouter.SelectSource(_inputRouter.Source,_inputRouter.Source == LocalInputSource.Keyboard ? keyboard : gamepad);
         _labInputWasCaptured=panelCaptured;
         toolClicked=panelHandled || graphicsHandled;
-        if (!IsPerformanceLab && !IsQualityLab && !IsSpatialLab && _ldtkLevelMode && _flow.ActiveScene == MajorSceneKind.Gameplay &&
+        if (!IsAdvancedMovementLab && !IsPerformanceLab && !IsQualityLab && !IsSpatialLab && _ldtkLevelMode && _flow.ActiveScene == MajorSceneKind.Gameplay &&
             !_flow.IsMenuOpen && !_flow.IsTransitionActive)
         {
             if (!toolClicked)
@@ -874,6 +877,7 @@ public sealed partial class Game1 : Game
         _perfDiagnosticMs += PerfElapsed(diagnosticStarted);
         if (wasSuspended && !_paused)
         {
+            ClearCmInput();
             _inputRouter.SelectSource(_inputRouter.Source,
                 _inputRouter.Source == LocalInputSource.Keyboard ? keyboard : gamepad);
             _lastPlayerInput = null;
@@ -893,7 +897,7 @@ public sealed partial class Game1 : Game
                     : "TITLE";
                 try
                 {
-                    _soundscapes.ChangeScene(soundScene);
+                    _soundscapes.ChangeScene(soundScene=="CM02_ENGINE_INTEGRATION_LAB"?GameLevelIds.EngineIntegrationLab:soundScene);
                     ShowMusicStatus();
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -906,6 +910,7 @@ public sealed partial class Game1 : Game
                     ShowAudioMessage("A02 SCENE MUSIC UNAVAILABLE");
                 }
             }
+            ClearCmInput();
             // Seed current held states at the scene/input-context boundary.
             // An Enter/A button that started gameplay must not become a jump.
             _inputRouter.SelectSource(_inputRouter.Source,
@@ -976,7 +981,9 @@ public sealed partial class Game1 : Game
         if (_worldClockTest is not null && JustPressed(keys, Keys.F2))
             _flow.RequestPlay(_authoredWorldMode
                 ? GameLevelIds.SharedWorld : GameLevelIds.AuthoredWorld);
-        if (_worldClockTest is not null && JustPressed(keys, Keys.F1))
+        bool cmHelpModifier=keys.IsKeyDown(Keys.LeftControl)||keys.IsKeyDown(Keys.RightControl);
+        if((!cmHelpModifier&&JustPressed(keys,_inputBindings.HelpKey))||JustPressed(gamepadState,_inputBindings.PadHelp))_cmControlsOpen=!_cmControlsOpen;
+        if (_worldClockTest is not null && cmHelpModifier && JustPressed(keys, Keys.F1))
             _flow.RequestPlay(_motionLabMode
                 ? GameLevelIds.SharedWorld : GameLevelIds.MotionLab);
         // Physics lab R uses the same transactional scene restart as T and
@@ -1090,6 +1097,7 @@ public sealed partial class Game1 : Game
         {
             LocalInputSource next = _inputRouter.Source == LocalInputSource.Keyboard
                 ? LocalInputSource.GamepadOne : LocalInputSource.Keyboard;
+            ClearCmInput();
             _inputRouter.SelectSource(next,
                 next == LocalInputSource.Keyboard ? keyboard : gamepad);
             if ((_authoredWorldMode || _motionLabMode || _routeLabMode || _ldtkLevelMode) &&
@@ -1103,7 +1111,7 @@ public sealed partial class Game1 : Game
 
         // These controls edit gameplay configuration; they never mutate the
         // motor's velocity directly. Any change resets to the same spawn.
-        if (_worldClockTest is null && JustPressed(keys, Keys.F1))
+        if (_worldClockTest is null && cmHelpModifier && JustPressed(keys, Keys.F1))
             ApplyPreset(MovementGymTuning.Baseline, "Baseline");
         if (_worldClockTest is null && JustPressed(keys, Keys.F2))
             ApplyPreset(MovementGymTuning.Responsive, "Responsive");
@@ -1269,7 +1277,7 @@ public sealed partial class Game1 : Game
                 // A10: ability requests are semantic and player attributed.
                 // Do not edit hitboxes, velocity, cooldowns or energy in Game1.
                 _characterAbilityRequests.Clear();
-                if (JustPressed(keys, Keys.B) && !_poCaptureKeyDown)
+                if (clockWorld.AdvancedSettings is null && JustPressed(keys, Keys.B) && !_poCaptureKeyDown)
                     _characterAbilityRequests.Add(new CharacterAbilityRequest(1,
                         CharacterAbilityId.Pulse, CharacterAbilityRequestKind.Activate));
                 if (JustPressed(keys, Keys.G))
@@ -1281,13 +1289,14 @@ public sealed partial class Game1 : Game
                 if (JustPressed(keys, Keys.K))
                     _characterAbilityRequests.Add(new CharacterAbilityRequest(1,
                         CharacterAbilityId.Focus, CharacterAbilityRequestKind.Cancel));
-                if (clockWorld.HasPlayer(2) && JustPressed(keys, Keys.Y))
+                if (clockWorld.AdvancedSettings is null && clockWorld.HasPlayer(2) && JustPressed(keys, Keys.Y))
                     _characterAbilityRequests.Add(new CharacterAbilityRequest(2,
                         CharacterAbilityId.Pulse, CharacterAbilityRequestKind.Activate));
                 _worldCommands.Clear();
                 _worldCommands.Add(new WorldPlayerCommand(
                     SharedWorldClockGym.FirstPlayerId, resolved.Direction,
-                    resolved.JumpPressed, resolved.JumpReleased));
+                    resolved.JumpPressed, resolved.JumpReleased)
+                { Advanced=clockWorld.AdvancedSettings is null||panelCaptured?default:CaptureCmAdvanced(keys,gamepadState) });
                 if(IsSpatialLab && _poVisualStarted) _worldCommands[0]=new WorldPlayerCommand(1,HorizontalDirection.Right, clockWorld.WorldTick%90==20,clockWorld.WorldTick%90==45);
                 if (_ldtkLevel?.World.LevelId == GameLevelIds.EngineIntegrationLab && PbScriptEnabled)
                     _worldCommands[0] = new WorldPlayerCommand(1, clockWorld.WorldTick % 240 < 120 ? HorizontalDirection.Right : HorizontalDirection.Left,
@@ -1332,6 +1341,7 @@ public sealed partial class Game1 : Game
                             MotionContributionGym.KnockbackAgainstFacing(
                                 clockWorld.GetPlayerMotion(1))));
                 }
+                if(clockWorld.Combat is not null)_worldCommands[0]=_worldCommands[0] with {CombatInput=CaptureGpCombatInput(clockWorld,keys,gamepadState,panelCaptured,_worldCommands[0]),CombatHealing=_gpHeal};
 #if DEBUG
                 // D01 Phase 2 failed-tick acceptance: commit tick 1 normally, then
                 // submit one duplicate player command for tick 2. WorldSession.Step
@@ -1350,10 +1360,13 @@ public sealed partial class Game1 : Game
                 _perfDiagnosticMs += PerfElapsed(diagStart);
                 long simulationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 ApplyPbScript(clockWorld);
+                if(CaptureRenderHistory)_worldRenderHistory.Begin(clockWorld);else _worldRenderHistory.Reset();
                 WorldStepResult committed = clockWorld.Step(_worldCommands,
                     _characterStateRequests, _characterAbilityRequests,
                     _motionRequests);
+                PresentGpCombat(clockWorld,committed);
                 double worldStepMs = PerfElapsed(simulationStarted);
+                if(CaptureRenderHistory)_worldRenderHistory.Complete(clockWorld,committed);
                 _perfSimulationMs += worldStepMs;
                 _worldStepTimes.Add(worldStepMs);
                 diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1642,6 +1655,12 @@ public sealed partial class Game1 : Game
         if (remaining >= 1) System.Threading.Thread.Sleep((int)remaining);
     }
     private readonly FixedTickScheduler _fixedScheduler = new();
+    private readonly WorldRenderHistory _worldRenderHistory = new();
+    private bool _interpolatePhysics=true;
+    private bool _interpolateThisDraw;
+    private bool CaptureRenderHistory=>_interpolatePhysics&&!AutomatedLaunch&&_ldtkLevelMode&&
+        (IsPhysicsLab||IsRotationLab||IsSurfaceLab||IsAdvancedMovementLab||_ldtkLevel?.World.LevelId==GameLevelIds.EngineIntegrationLab);
+    private double WorldRenderAlpha=>_paused||_flow.IsMenuOpen||_flow.IsTransitionActive?1:_fixedScheduler.RenderAlpha;
     private TimeSpan _perfFixedTotal;
     private int _perfCaptureWidth, _perfCaptureHeight;
     private void RequestPerfPacing()
@@ -1699,7 +1718,7 @@ public sealed partial class Game1 : Game
             _gameLighting?.ResetManualLightingProfile();
             _adaptiveAreaSamples.Clear();
         }
-        _labControls.Reset(); _labGpuPage=false; _gpuStressCount=0; _gpuStressMotion=false; _gpuLabTiming=false; _labNormalMaps=true; _labAmbient=100; _labCap=0; _manualWarmup=60; _manualRecorded=120;
+        _labControls.Reset(); _cmTuningPage=false; _labGpuPage=false; _gpuStressCount=0; _gpuStressMotion=false; _gpuLabTiming=false; _labNormalMaps=true; _labAmbient=100; _labCap=0; _manualWarmup=60; _manualRecorded=120;
         _qualityLabPan=false; _qualityLabSweepAxis=3; _qualityLabFixture="normal"; _labInputWasCaptured=false;
         _labPreserveSceneLights=true; _labLightSelection.Clear(); _labInspectedLightId=null;
     }
@@ -1963,7 +1982,7 @@ public sealed partial class Game1 : Game
         {
             _particleVfx?.BeginFrame();
             int perfIsolation = (IsPerformanceLab || IsQualityLab) ? _perfIsolation : 0;
-            bool lightingWorldActive = !IsSpatialLab && perfIsolation is not (1 or 7 or 8) && _gameLighting is not null &&
+            bool lightingWorldActive = (!IsAdvancedMovementLab || _ldtkLevel?.World.LevelId=="CM02_ENGINE_INTEGRATION_LAB") && !IsSpatialLab && perfIsolation is not (1 or 7 or 8) && _gameLighting is not null &&
                 _lightingCatalog is not null && _lightingEvents?.Scene is not null &&
                 _lightingEnabled && _ldtkLevelMode && _ldtkLevel is not null &&
                 _worldClockTest is not null && _flow.ActiveScene == MajorSceneKind.Gameplay;
@@ -1979,6 +1998,7 @@ public sealed partial class Game1 : Game
                 {
                     if (_ldtkLevelMode && _ldtkLevel is LdtkImportedLevel imported)
                     {
+                        _interpolateThisDraw=CaptureRenderHistory&&!lightingWorldActive&&!_paused&&!_flow.IsMenuOpen&&!_flow.IsTransitionActive;
                         long cameraStarted=System.Diagnostics.Stopwatch.GetTimestamp();
                         Camera2DView camera = GetLdtkCameraView(imported, clockWorld,
                             _paused ? 0 : gameTime.ElapsedGameTime.TotalSeconds);
@@ -2140,7 +2160,9 @@ public sealed partial class Game1 : Game
                                     frameLighting!.Occluders, art!,
                                     frameLighting.Layers.Get(submission.LayerId),
                                     albedo, InteractiveLab && !_labNormalMaps ? null : normals, edges, emission) : null,
-                            frameLighting, clockWorld.DynamicBodies is null ? null : view=>DrawPbBodies(view,clockWorld));
+                            frameLighting, clockWorld.DynamicBodies is null ? null : view=>DrawPbBodies(view,clockWorld),
+                            _interpolateThisDraw?_worldRenderHistory:null,WorldRenderAlpha);
+                        if(clockWorld.Combat is not null)DrawGpCombatWorld(camera,clockWorld.Combat);
                         if(IsSpatialLab && !_flow.IsMenuOpen && !AutomatedLaunch) DrawSpatialOverlay(camera,clockWorld);
                         _perfSceneDrawMs = PerfElapsed(sceneStarted);
                     }
@@ -2261,12 +2283,15 @@ public sealed partial class Game1 : Game
             _perfPreviousLightingActive=lightingWorldActive;
             if (IsPhase21Lab && !_flow.IsMenuOpen)
                 DrawPhase21LabHud(lightingWorldActive);
-            if ((InteractiveLab || (IsSpatialLab && !AutomatedLaunch)) && !_flow.IsMenuOpen && !_flow.IsTransitionActive)
+            if ((InteractiveLab || ((IsSpatialLab||IsAdvancedMovementLab) && !AutomatedLaunch)) && !_flow.IsMenuOpen && !_flow.IsTransitionActive)
             {
                 long labHudStarted=System.Diagnostics.Stopwatch.GetTimestamp();
                 DrawManualLab();
                 _perfHudMs += PerfElapsed(labHudStarted);
             }
+            if(!_flow.IsMenuOpen&&!_flow.IsTransitionActive&&_flow.ActiveScene==MajorSceneKind.Gameplay)
+                DrawMovementReference(_spriteBatch,_pixel);
+            if(!_flow.IsMenuOpen&&!_flow.IsTransitionActive&&_worldClockTest?.Combat is { } activeCombat)DrawGpCombatHud(activeCombat);
             if (_flow.IsMenuOpen)
                 DrawFlowMenu(_spriteBatch, _pixel);
             // Screen-space UI effects are drawn above menus, but below the
@@ -2545,14 +2570,15 @@ public sealed partial class Game1 : Game
         WorldSession world, double presentationSeconds)
     {
         WorldPlayerSnapshot player = world.GetPlayer(1);
+        var focus=_interpolateThisDraw?_worldRenderHistory.PlayerBounds(world,player,WorldRenderAlpha).Center:player.Bounds.Center;
         if (_ldtkCamera is null)
         {
             _ldtkCamera = new Camera2D(new CameraFollowSettings {
                 ConvergenceDistance = EnginePerformanceOptions.CameraConvergence ? .001 : 0 });
-            _ldtkCamera.Snap(player.Bounds.Center);
+            _ldtkCamera.Snap(focus);
         }
         else
-            _ldtkCamera.Follow(player.Bounds.Center, player.Velocity,
+            _ldtkCamera.Follow(focus, player.Velocity,
                 presentationSeconds);
         double pixelsPerUnit = LdtkLevelImporter.PixelsPerWorldUnit;
         return _ldtkCamera.GetView(level.WidthPx / pixelsPerUnit,
@@ -2572,6 +2598,8 @@ public sealed partial class Game1 : Game
         SpatialQueryPolicy.ResetLab();
         _gym = gym;
         _worldClockTest = world;
+        ResetGpPresentation();
+        _worldRenderHistory.Reset();_interpolateThisDraw=false;
         _authoredWorldMode = levelId == GameLevelIds.AuthoredWorld;
         _motionLabMode = levelId == GameLevelIds.MotionLab;
         _routeLabMode = levelId is (GameLevelIds.RouteA or GameLevelIds.RouteB);
@@ -2733,6 +2761,7 @@ public sealed partial class Game1 : Game
                     {
                         host.LeaveQualityLab();
                         host._worldClockTest = null;
+                        host.ResetGpPresentation();
                         host._authoredWorldMode = false;
                         host._motionLabMode = false;
                         host._routeLabMode = false;
@@ -2792,8 +2821,10 @@ public sealed partial class Game1 : Game
                     preparedLdtkWorld = LdtkLevelGym.Create(importedLdtk,
                         preparedGym.AssistancePolicy, preparedGym.FaultSensitivity,
                         host._inputRouter.SourceId,
-                        worldInstanceId: ++host._nextWorldInstanceId);
+                        worldInstanceId: ++host._nextWorldInstanceId,
+                        advanced: (GameLevelIds.IsCombatLab(destination!.LevelId)||GameLevelIds.IsAdvancedMovementLab(destination!.LevelId)||importedLdtk.World.MovementLaunchZones.Any(z=>z.Kind==MovementLaunchKind.Water))?(host._cmMovementSettingsOverride??LoadAdvancedMovementSettings()):null);
                     PreparePbWorld(preparedLdtkWorld,destination!.LevelId);
+                    PrepareGpCombat(preparedLdtkWorld,destination.LevelId);
                 }
                 catch (Exception ex) when (ex is IOException or
                     UnauthorizedAccessException or System.Text.Json.JsonException or
@@ -3590,7 +3621,7 @@ public sealed partial class Game1 : Game
         if (_flow.IsTransitionActive) return;
         bool newStart = JustPressed(gamepad, Buttons.Start);
         bool newBack = JustPressed(keys, Keys.Escape) ||
-            JustPressed(gamepad, Buttons.B);
+            (!IsAdvancedMovementLab||_flow.IsMenuOpen)&&JustPressed(gamepad, Buttons.B);
         bool newConfirm = JustPressed(keys, Keys.Enter) ||
             JustPressed(keys, Keys.Space) && _flow.IsMenuOpen ||
             JustPressed(gamepad, Buttons.A);
@@ -3705,6 +3736,11 @@ public sealed partial class Game1 : Game
         {
             GameUiScreen.Title => "PLATFORMER SANDBOX",
             GameUiScreen.LevelSelect => "SELECT LEVEL",
+            GameUiScreen.MovementLevelSelect => "ADVANCED MOVEMENT LABS",
+            GameUiScreen.WallLevelSelect => "WALL AND LEDGE LABS",
+            GameUiScreen.AquaticLevelSelect => "AQUATIC MOVEMENT LABS",
+            GameUiScreen.CombatLevelSelect => "COMBAT LABS",
+            GameUiScreen.AttachmentLevelSelect => "ATTACHMENT TRAVERSAL LABS",
             GameUiScreen.Pause => "PAUSED - WORLD TICKS FROZEN",
             GameUiScreen.Settings => "SETTINGS - APPLICATION SCOPE",
             _ => "CONTROLS - SCENE FLOW"
@@ -3750,7 +3786,7 @@ public sealed partial class Game1 : Game
                     (focused ? "> " : "  ") + entries[i].Label,
                     focused ? new Color(250, 220, 139) : new Color(189, 207, 223), 2);
             }
-            if (screen is GameUiScreen.LevelSelect)
+            if (screen is GameUiScreen.LevelSelect or GameUiScreen.MovementLevelSelect or GameUiScreen.WallLevelSelect or GameUiScreen.AttachmentLevelSelect or GameUiScreen.AquaticLevelSelect or GameUiScreen.CombatLevelSelect)
                 GymDebugText.Draw(batch, pixel, x + width - 87, y + 26,
                     (selection + 1) + "/" + entries.Count,
                     new Color(164, 187, 207), 1);
@@ -3758,7 +3794,7 @@ public sealed partial class Game1 : Game
         GymDebugText.Draw(batch, pixel, x + 22, y + height - 29,
             screen == GameUiScreen.Title
                 ? "UP/DOWN SELECT  ENTER/A CONFIRM  Q QUIT"
-                : screen is GameUiScreen.LevelSelect
+                : screen is GameUiScreen.LevelSelect or GameUiScreen.MovementLevelSelect or GameUiScreen.WallLevelSelect or GameUiScreen.AttachmentLevelSelect or GameUiScreen.AquaticLevelSelect or GameUiScreen.CombatLevelSelect
                 ? "UP/DOWN BROWSE  ENTER/A PLAY  ESC/B BACK"
                 : "ENTER SELECT  ESC BACK  P RESUME",
             new Color(161, 184, 201), 1);
@@ -3926,7 +3962,7 @@ public sealed partial class Game1 : Game
             new Color(17, 25, 37) * 0.96f);
         batch.Draw(pixel, new Rectangle(x, y, 4, 185), new Color(245, 190, 99));
         GymDebugText.Draw(batch, pixel, x + 12, y + 8,
-            "MOTION LAB  F1 EXIT  F2 AUTHORED", new Color(245, 190, 99), 1);
+            "MOTION LAB  CTRL+F1 EXIT  F2 AUTHORED", new Color(245, 190, 99), 1);
         GymDebugText.Draw(batch, pixel, x + 12, y + 30,
             "Q WIND: " + (_windSelection == 1 ? "LEFT 75%" :
                 _windSelection == 2 ? "RIGHT 75%" : "OFF"),
@@ -4211,7 +4247,7 @@ public sealed partial class Game1 : Game
                 Window.Title =
                     $"PlatformerSandbox | MOTION LAB | tick={world.WorldTick} " +
                     $"wind={world.GetPlayerMotion(1).EnvironmentVelocityX:F2} | " +
-                    "F1 EXIT Q WIND E KNOCKBACK B PULSE DASH R RESPAWN" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
+                    "CTRL+F1 EXIT Q WIND E KNOCKBACK B PULSE DASH R RESPAWN" + (string.IsNullOrEmpty(_respawnNotice) ? "" : " | " + _respawnNotice);
                 return;
             }
             if (_authoredWorldMode)

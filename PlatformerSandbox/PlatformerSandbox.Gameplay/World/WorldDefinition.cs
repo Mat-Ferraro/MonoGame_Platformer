@@ -2,6 +2,7 @@ using PlatformerSandbox.Foundation.Geometry;
 using PlatformerSandbox.Simulation.Collision.Detection;
 using PlatformerSandbox.Simulation.MovingPlatforms;
 using PlatformerSandbox.Simulation.Physics;
+using PlatformerSandbox.Simulation.CharacterMotor;
 
 namespace PlatformerSandbox.Gameplay.World;
 
@@ -48,7 +49,7 @@ public sealed class WorldDefinition
         IReadOnlyList<StaticAabbCollider> staticColliders,
         IReadOnlyList<MovingPlatformTrajectory> movingPlatforms,
         IReadOnlyList<WorldSpawnPoint> spawnPoints,
-        IReadOnlyList<WorldTriggerDefinition>? triggers = null)
+        IReadOnlyList<WorldTriggerDefinition>? triggers = null, IReadOnlyList<MovementLaunchZone>? movementLaunchZones=null)
     {
         if (string.IsNullOrWhiteSpace(levelId) || levelId != levelId.Trim())
             throw new ArgumentException("Level ID must be nonempty and trimmed.", nameof(levelId));
@@ -104,9 +105,13 @@ public sealed class WorldDefinition
                 if (platform.InitialShape is { } platformShape ? RotatedCollision.Query(RotatedShape.FromAabb(spawn.BoundsAtStart),platformShape).Separation < -1e-7 : Overlaps(spawn.BoundsAtStart, platform.InitialBounds))
                     throw new ArgumentException("Spawn intersects a platform at time zero.", nameof(spawnPoints));
         }
+        var zones=movementLaunchZones?.OrderBy(z=>z.Id).ToArray()??[];
+        if(zones.Any(z=>z.Id<=0||!z.Bounds.IsValid||!Enum.IsDefined(z.Kind)||z.Kind==MovementLaunchKind.Water&&!TraversalGeometry.Valid(z))||zones.Select(z=>z.Id).Distinct().Count()!=zones.Length)throw new ArgumentException("Invalid movement launch zone.");
+        MovementLaunchZones=Array.AsReadOnly(zones);
         LevelId = levelId;
     }
 
+    public IReadOnlyList<MovementLaunchZone> MovementLaunchZones { get; }
     public string LevelId { get; }
     public IReadOnlyList<StaticAabbCollider> StaticColliders => Array.AsReadOnly(_staticColliders);
     public IReadOnlyList<MovingPlatformTrajectory> MovingPlatformTrajectories => Array.AsReadOnly(_movingPlatforms);

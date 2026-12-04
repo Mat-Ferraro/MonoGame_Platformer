@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PlatformerSandbox.Gameplay.GameFlow;
 
@@ -32,14 +33,24 @@ public static class GameLevelIds
     public const string LdtkConnectedA = "CAVERN_A";
     public const string LdtkConnectedB = "CAVERN_B";
     public const string DefaultEntrance = "START";
+    public static IReadOnlyList<string> AdvancedMovementLabs { get; }=Array.AsReadOnly(new[]{"CM02_GROUND_MOVEMENT_LAB","CM02_POSTURE_LAB","CM02_ROLL_SLIDE_LAB","CM02_JUMPING_LAB","CM02_DASH_LAB","CM02_AERIAL_MOVEMENT_LAB","CM02_LAUNCH_BOUNCE_LAB","CM02_MOVEMENT_FORGIVENESS_LAB","CM02_ATTACHMENT_FORGIVENESS_LAB","CM02_MOMENTUM_TRANSITIONS_LAB","CM02_ADVANCED_TRAVERSAL_LAB","CM02_ENGINE_INTEGRATION_LAB"});
+    public static IReadOnlyList<string> WallMovementLabs { get; }=Array.AsReadOnly(new[]{"CM02_WALL_SLIDE_CLING_LAB","CM02_WALL_JUMP_LAB","CM02_WALL_CLIMBING_LAB","CM02_LEDGE_MANTLE_LAB","CM02_ONE_WAY_PLATFORM_LAB","CM02_WALL_CHALLENGE_LAB"});
+    public static bool IsWallMovementLab(string? levelId)=>levelId is not null&&WallMovementLabs.Contains(levelId);
+    public static IReadOnlyList<string> AttachmentMovementLabs { get; }=Array.AsReadOnly(new[]{"CM02_LADDER_LAB","CM02_ROPE_CLIMB_LAB","CM02_ROPE_SWING_LAB","CM02_POLE_SWING_LAB","CM02_POLE_VAULT_LAB","CM02_GRAPPLE_LAB","CM02_ZIP_LINE_LAB","CM02_ATTACHMENT_CHALLENGE_LAB"});
+    public static bool IsAttachmentMovementLab(string? levelId)=>levelId is not null&&AttachmentMovementLabs.Contains(levelId);
+    public static IReadOnlyList<string> AquaticMovementLabs { get; }=Array.AsReadOnly(new[]{"CM02_SWIMMING_LAB","CM02_DIVING_LAB","CM02_WATER_CURRENTS_LAB","CM02_WATER_TRANSITIONS_LAB","CM02_AQUATIC_CHALLENGE_LAB"});
+    public static bool IsAquaticMovementLab(string? levelId)=>levelId is not null&&AquaticMovementLabs.Contains(levelId);
+    public static IReadOnlyList<string> CombatLabs { get; }=Array.AsReadOnly(new[]{"GP01_COMBAT_BASICS_LAB","GP01_HIT_DETECTION_LAB","GP01_HITBOX_FORGIVENESS_LAB","GP01_MELEE_COMBAT_LAB","GP01_ATTACK_TELEGRAPHING_LAB","GP01_COMBAT_CHALLENGE_LAB"});
+    public static bool IsCombatLab(string? id)=>id is not null&&CombatLabs.Contains(id);
+    public static bool IsAdvancedMovementLab(string? levelId)=>levelId is not null&&(AdvancedMovementLabs.Contains(levelId)||IsWallMovementLab(levelId)||IsAttachmentMovementLab(levelId)||IsAquaticMovementLab(levelId));
 
     /// <summary>Physics validation requires a fresh world, not just a relocated player.</summary>
-    public static bool ResetRestartsLevel(string? levelId) => levelId is
+    public static bool ResetRestartsLevel(string? levelId) => IsCombatLab(levelId)||IsAdvancedMovementLab(levelId)||levelId is
         PhysicsInteractionLab or RotationLab or SurfaceInteractionLab or EngineIntegrationLab;
 
     // Single source of truth for the standalone playable fixtures. Routes have
     // their own validated entrance catalog and are intentionally excluded.
-    public static bool IsStandalonePlayableLevel(string levelId) => levelId is
+    public static bool IsStandalonePlayableLevel(string levelId) => IsCombatLab(levelId)||IsAdvancedMovementLab(levelId)||levelId is
         (MovementGym or SharedWorld or AuthoredWorld or MotionLab or LdtkTest or
          LdtkParallaxDemo or LdtkSceneryDemo or LdtkTerrainDemo or
          LdtkConnectedA or LdtkConnectedB or LightingBasics or LightingIntegrationTest or MaterialShowcaseTest or LightTypesLab or EmissiveLightingLab or Phase21LightingLab or LightingPerformanceLab or LightingQualityLab or EngineScalabilityLab or PhysicsInteractionLab or RotationLab or SurfaceInteractionLab or EngineIntegrationLab);

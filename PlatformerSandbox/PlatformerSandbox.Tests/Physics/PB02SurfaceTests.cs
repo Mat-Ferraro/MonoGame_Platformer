@@ -152,7 +152,7 @@ public sealed class PB02SurfaceTests
     [Fact]
     public void AuthoredSurfaceLabHasSharedGeometryAndDeterministicReplay()
     {
-        var a=Lab();var b=Lab();Assert.Equal(13,a.StaticColliders.Count(c=>c.IsShapeOnly));Assert.Equal(4,a.MovingPlatformTrajectories.Count(p=>p.IsShapeOnly));Assert.Equal(15,a.DynamicBodies!.Bodies.Count);
+        var a=Lab();var b=Lab();Assert.Equal(16,a.StaticColliders.Count(c=>c.IsShapeOnly));Assert.Equal(4,a.MovingPlatformTrajectories.Count(p=>p.IsShapeOnly));Assert.Equal(17,a.DynamicBodies!.Bodies.Count);
         var commands=new WorldPlayerCommand[]{new(1,HorizontalDirection.Neutral)};
         for(int i=0;i<240;i++)
         {

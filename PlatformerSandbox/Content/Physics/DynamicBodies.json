@@ -1,6 +1,257 @@
 {
   "Version": 1,
   "Levels": {
+    "CM02_ADVANCED_TRAVERSAL_LAB": [
+      {
+        "Id": 1,
+        "Material": "Wood",
+        "X": 28,
+        "Y": 3,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 2,
+        "Material": "Metal",
+        "X": 37,
+        "Y": 8,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      }
+    ],
+    "CM02_ENGINE_INTEGRATION_LAB": [
+      {
+        "Id": 1,
+        "Material": "Wood",
+        "X": 11.5,
+        "Y": 24.5,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 2,
+        "Material": "Rubber",
+        "X": 16,
+        "Y": 26,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 3,
+        "Material": "Metal",
+        "X": 22,
+        "Y": 25,
+        "VelocityX": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 4,
+        "Material": "Ice",
+        "X": 28,
+        "Y": 27,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 5,
+        "Material": "Wood",
+        "X": 40,
+        "Y": 26,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 6,
+        "Material": "Rubber",
+        "X": 50,
+        "Y": 25,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 7,
+        "Material": "Stone",
+        "X": 58,
+        "Y": 24,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 8,
+        "Material": "Metal",
+        "X": 67,
+        "Y": 25,
+        "VelocityX": 0,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 9,
+        "Material": "Wood",
+        "X": 46.5,
+        "Y": 18.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 10,
+        "Material": "Wood",
+        "X": 46.5,
+        "Y": 19.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 11,
+        "Material": "Wood",
+        "X": 45.5,
+        "Y": 18.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character"
+      },
+      {
+        "Id": 12,
+        "Material": "Wood",
+        "X": 42.625,
+        "Y": 21.75,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 13,
+        "Material": "Wood",
+        "X": 53.5,
+        "Y": 24.0,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 14,
+        "Material": "Wood",
+        "X": 54.5,
+        "Y": 18.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, Platform, Dynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 15,
+        "Material": "Metal",
+        "X": 13,
+        "Y": 27,
+        "HalfWidth": 0.8,
+        "HalfHeight": 0.35,
+        "Mass": 1,
+        "GravityScale": 0,
+        "CollisionMask": "None",
+        "RotationEnabled": true,
+        "AngularVelocity": 1.25,
+        "AngularDamping": 0
+      },
+      {
+        "Id": 16,
+        "Material": "Wood",
+        "X": 12.3,
+        "Y": 27,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": 0
+      },
+      {
+        "Id": 17,
+        "Material": "Wood",
+        "X": 15,
+        "Y": 27,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.4,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "Angle": 0.25
+      },
+      {
+        "Id": 18,
+        "Material": "Wood",
+        "X": 66,
+        "Y": 21,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform",
+        "AngularDamping": 0.15,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 19,
+        "Material": "Wood",
+        "X": 72.75,
+        "Y": 19.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": false,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Character",
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 20,
+        "Material": "Wood",
+        "X": 74.75,
+        "Y": 19.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "VelocityX": -2,
+        "CrushResponse": "StopPlatform"
+      },
+      {
+        "Id": 21,
+        "Material": "Wood",
+        "X": 69.5,
+        "Y": 19.5,
+        "HalfWidth": 0.6,
+        "HalfHeight": 0.5333333333333333,
+        "Mass": 1,
+        "RotationEnabled": true,
+        "ShapeKind": "Polygon",
+        "Vertices": [
+          [
+            -0.6,
+            -0.4
+          ],
+          [
+            0.6,
+            -0.4
+          ],
+          [
+            0,
+            0.4
+          ]
+        ],
+        "CollisionMask": "Terrain, AngularDynamic",
+        "AngularDamping": 0.15,
+        "Angle": 0
+      }
+    ],
+
+    "CM02_AQUATIC_CHALLENGE_LAB": [
+      {"Id": 1, "Material": "Wood", "X": 12, "Y": 4, "CollisionMask": "Terrain, Platform, Dynamic, Character"},
+      {"Id": 2, "Material": "Metal", "X": 31, "Y": 5, "CollisionMask": "Terrain, Platform, Dynamic, Character"}
+    ],
     "PHYSICS_INTERACTION_LAB": [
       {
         "Id": 1,
@@ -882,6 +1133,71 @@
         "ShapeKind": "Circle",
         "ShapeCharacterCoupling": true,
         "AngularDamping": 0.15
+      },
+      {
+        "Id": 16,
+        "Material": "Wood",
+        "X": 101.5,
+        "Y": 4.5,
+        "HalfWidth": 0.75,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "UseAngularContacts": true,
+        "ShapeKind": "Box",
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true
+      },
+      {
+        "Id": 17,
+        "X": 101.5,
+        "Material": "Wood",
+        "Y": 5.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "Mass": 1,
+        "CollisionMask": "Terrain, AngularDynamic, Platform, Character",
+        "AllowSleep": true,
+        "RotationEnabled": true,
+        "ShapeKind": "Circle",
+        "ShapeCharacterCoupling": true,
+        "AngularDamping": 0.15
+      }
+    ],
+    "CM02_DASH_LAB": [
+      {
+        "Id": 1,
+        "Material": "Wood",
+        "X": 9,
+        "Y": 2.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "CollisionMask": "Terrain, Platform, AngularDynamic, Character",
+        "UseAngularContacts": true
+      },
+      {
+        "Id": 2,
+        "Material": "Ice",
+        "X": 29,
+        "Y": 2.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "ShapeKind": "Circle",
+        "RotationEnabled": true,
+        "ShapeCharacterCoupling": true,
+        "UseAngularContacts": true,
+        "CollisionMask": "Terrain, Platform, AngularDynamic, Character"
+      }
+    ],
+    "CM02_LAUNCH_BOUNCE_LAB": [
+      {
+        "Id": 1,
+        "Material": "Wood",
+        "X": 41,
+        "Y": 2.5,
+        "HalfWidth": 0.5,
+        "HalfHeight": 0.5,
+        "CollisionMask": "Terrain, Platform, AngularDynamic, Character",
+        "UseAngularContacts": true
       }
     ]
   }

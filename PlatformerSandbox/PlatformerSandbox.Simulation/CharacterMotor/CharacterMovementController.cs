@@ -58,6 +58,453 @@ public sealed class CharacterMovementController
     private double _surfaceSlope=45;
     private Vector2D _surfaceExternalVelocity;
     public int LastSurfaceSubsteps { get; private set; }
+    private AdvancedMovementSettings? _advanced;
+    private MovementLaunchZone[] _waterZones=[];
+    private int _waterId;
+    private double _submersion;
+    private bool _waterExit;
+    private MovementLaunchZone[] _launchZones=[];
+    private AdvancedMovementInput _advancedInput;
+    private double _standingHeight;
+    private int _airJumps,_airDashes,_actionTicks,_dashCooldown,_facing=1;
+    private long _advancedActivations,_advancedImpacts;
+    private AdvancedMovementMode _advancedMode;
+    private Vector2D _actionVelocity;
+    private int _lastLaunchZone;
+    private int _wallId,_wallGrace,_wallLock,_wallClingUsed,_dropId,_ledgeId,_wallLockDirection,_wallDetachTicks;
+    private Vector2D _wallNormal,_wallVelocity;
+    private Aabb _ledgeTarget;
+    private bool _mantling;
+    private TraversalAttachment _attachment;
+    private IReadOnlyDictionary<int,SegmentedRope>? _segmentedRopes;
+    private int _dashBufferTicks,_grabBufferTicks,_ceilingCorrections;
+    public bool CanAcquireRope=>_submersion<.8&&(!_grabWasHeld||_grabBufferTicks>1)&&_attachment.Id==0&&_actionTicks==0&&_ledgeId==0&&_advancedMode!=AdvancedMovementMode.Dive;
+    public void SetSegmentedRopes(IReadOnlyDictionary<int,SegmentedRope> ropes)=>_segmentedRopes=ropes;
+    private SegmentedRope? RopeFor(MovementLaunchZone z)=>TraversalGeometry.IsSwing(z.Kind)&&_segmentedRopes is not null&&_segmentedRopes.TryGetValue(z.Id,out var rope)?rope:null;
+    public bool CanReachSwingAnchor(Vector2D endpoint)=>_surfaceTerrain is not null&&SurfaceLocomotion.TraversalLineClear(_bounds.Center,endpoint,_surfaceTerrain,_surfacePlatforms,_elapsedSeconds);
+    private bool _grabWasHeld;
+    // Brief fixed-tick dismount grace, not a lock that lasts until landing.
+    private int ClimbRegrabDelayTicks=>_advanced?.ClimbRegrabTicks??12;
+    private int _climbRegrabTicks;
+    private MovementLaunchZone[] _oneWays=[];
+    public bool CanDropThrough => _advanced?.DropThroughEnabled==true&&_surfaceSupport is { } floor&&_oneWays.Any(z=>z.Id==floor.Id);
+    private AdvancedSurfaceIntent IncludeOneWays(AdvancedSurfaceIntent intent)=>intent with {OneWays=_oneWays,IgnoredOneWay=_dropId};
+    public AdvancedMovementSnapshot AdvancedMovement => new(_advancedMode,_airJumps,_airDashes,_actionTicks,_dashCooldown,_advanced is not null&&_bounds.Height<_standingHeight-1e-6,_advancedActivations,_advancedImpacts){WallId=_wallId,WallGraceTicks=_wallGrace,WallGrabTicksRemaining=_advanced is { } s ? (s.WallClingTicks==0?-1:Math.Max(0,s.WallClingTicks-_wallClingUsed)):0,DropPlatformId=_dropId,LedgeId=_ledgeId,AttachmentId=_attachment.Id,AttachmentSpeed=_attachment.Speed,RopeGrip=_attachment.Id==0?-1:_attachment.Grip,WaterId=_waterId,Submersion=_submersion,DashBufferTicks=_dashBufferTicks,GrabBufferTicks=_grabBufferTicks,CeilingCorrections=_ceilingCorrections};
+    public void EnableAdvancedMovement(AdvancedMovementSettings settings,IEnumerable<MovementLaunchZone>? zones=null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);settings.Validate();
+        if(_surfaceTerrain is null)throw new InvalidOperationException("Advanced movement requires surface geometry.");
+        if(_advanced is null){_standingHeight=_bounds.Height;_airJumps=settings.AvailableAirJumps;_airDashes=settings.AirDashes;}
+        else {_airJumps=Math.Min(_airJumps,settings.AvailableAirJumps);_airDashes=Math.Min(_airDashes,settings.AirDashes);}
+        if((_advancedMode==AdvancedMovementMode.Dash&&!settings.DashEnabled)||(_advancedMode==AdvancedMovementMode.Roll&&!settings.RollEnabled)||(_advancedMode==AdvancedMovementMode.Dive&&!settings.DiveEnabled))CancelAdvancedMovement();
+        var nextZones=zones?.ToArray()??[];
+        if(nextZones.Any(z=>!TraversalGeometry.Valid(z)))throw new ArgumentException("Invalid traversal geometry.");
+        // A changed or removed target cannot silently keep an old constraint.
+        if(_attachment.Id!=0&&!nextZones.Any(z=>z.Id==_attachment.Id&&_launchZones.Contains(z)))
+        {
+            if(_advancedMode==AdvancedMovementMode.PoleVault)_velocity=Vector2D.Zero;
+            _attachment=default;
+        }
+        if(_advanced!=settings)ClearPendingAdvancedInput();
+        _advanced=settings;_launchZones=nextZones;
+        _waterZones=_launchZones.Where(z=>z.Kind==MovementLaunchKind.Water).ToArray();
+        if(!settings.SwimmingEnabled){_waterId=0;_submersion=0;_waterExit=false;}
+        _oneWays=_launchZones.Where(z=>z.Kind==MovementLaunchKind.OneWay).ToArray();
+        if(_oneWays.Any(z=>_surfaceTerrain!.Any(c=>c.Id==z.Id)||_surfacePlatforms.Any(c=>c.Id==z.Id)))throw new ArgumentException("One-way ID conflicts with solid collider.");
+    }
+    public void SetAdvancedInput(AdvancedMovementInput input)
+    {
+        if(!double.IsFinite(input.AimX)||!double.IsFinite(input.AimY)||Math.Abs(input.AimX)>1||Math.Abs(input.AimY)>1)throw new ArgumentOutOfRangeException(nameof(input));
+        _advancedInput=input;
+    }
+    // Clears pending requests, not committed movement or attachment velocity.
+    public void ClearPendingAdvancedInput()
+    { _advancedInput=default;_dashBufferTicks=_grabBufferTicks=0; }
+    public void CancelAdvancedMovement()
+    { _actionTicks=0;_advancedMode=AdvancedMovementMode.Ordinary;_actionVelocity=default;_advancedInput=default;_wallId=_wallGrace=_wallLock=_wallClingUsed=_ledgeId=_wallDetachTicks=0;_mantling=false;_attachment=default;_grabWasHeld=false;_climbRegrabTicks=0;ClearPendingAdvancedInput();_ceilingCorrections=0;_waterId=0;_submersion=0;_waterExit=false;_dropId=0; }
+    private bool ResizeAdvanced(double height)
+    {
+        if(Math.Abs(_bounds.Height-height)<1e-9)return true;
+        var candidate=new Aabb(_bounds.Min,new Vector2D(_bounds.Right,_bounds.Bottom+height));
+        if(!SurfaceLocomotion.CanOccupy(candidate,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds))return false;
+        _bounds=candidate;return true;
+    }
+    private static HorizontalMotionProfile ScaleProfile(HorizontalMotionProfile p,double scale)=>
+        new(p.MaximumSpeed*scale,p.AccelerationRate*scale,p.StoppingDecelerationRate*scale,p.ReversalDecelerationRate*scale);
+    private AdvancedSurfaceIntent? PrepareAttachment(AdvancedMovementSettings s,AdvancedMovementInput input,bool freshGrab,double duration,ref bool started,ref HorizontalDirection direction)
+    {
+        var p=_bounds.Center;
+        bool ClearLine(Vector2D endpoint)=>SurfaceLocomotion.TraversalLineClear(p,endpoint,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds);
+        var target=_launchZones.FirstOrDefault(z=>z.Id==_attachment.Id&&TraversalGeometry.IsTarget(z.Kind));
+        // Vaults are one-press, authored transport; never enter the swing/rope solver.
+        if(target is {Kind:MovementLaunchKind.PoleVault} activeVault)
+        {
+            started=false;direction=HorizontalDirection.Neutral;
+            if(_attachment.Finished||!s.PoleVaultEnabled)
+            {
+                _attachment=default;_advancedMode=AdvancedMovementMode.TraversalRelease;
+                _wallDetachTicks=6;
+                return IncludeOneWays(new(Vector2D.Zero,null,false,false,0,0,false,0,0));
+            }
+            return PlanVault(activeVault,duration);
+        }
+        if(_attachment.Id==0&&freshGrab&&s.PoleVaultEnabled&&_grounded&&_actionTicks==0&&_ledgeId==0&&
+            !input.JumpPressed&&!input.DashPressed&&_advancedMode!=AdvancedMovementMode.Dive)
+        {
+            var standing=new Aabb(_bounds.Min,new Vector2D(_bounds.Right,_bounds.Bottom+_standingHeight));
+            var vaults=_launchZones.Where(z=>z.Kind==MovementLaunchKind.PoleVault)
+                .SelectMany(z=>new[]{(Zone:z,Left:true),(Zone:z,Left:false)})
+                .Where(x=>Math.Abs(standing.Bottom-x.Zone.Bounds.Top)<=.2)
+                .Select(x=>(x.Zone,x.Left,Distance:TraversalGeometry.Length(TraversalGeometry.VaultEndpoint(x.Zone,x.Left,standing.Height)-standing.Center)))
+                .Where(x=>x.Distance<=s.TraversalGrabReach)
+                .OrderBy(x=>x.Distance).ThenBy(x=>x.Zone.Id).ThenByDescending(x=>x.Left);
+            foreach(var vault in vaults)
+            {
+                if(!VaultPathClear(vault.Zone,standing,vault.Left)||!ResizeAdvanced(_standingHeight))continue;
+                _attachment=new TraversalAttachment(vault.Zone.Id,0){VaultOrigin=_bounds.Center,VaultFromLeft=vault.Left};
+                _wallId=_wallGrace=_wallLock=_wallClingUsed=0;_ledgeId=0;_mantling=false;
+                _advancedActivations++;started=false;direction=HorizontalDirection.Neutral;
+                return PlanVault(vault.Zone,duration);
+            }
+        }
+        double AcquireDistance(MovementLaunchZone z)
+        {
+            if(!TraversalGeometry.IsSwing(z.Kind))return TraversalAttachment.AcquireDistance(z,p);
+            if(RopeFor(z) is not { } rope)return double.PositiveInfinity;
+            double distance=rope.ClosestGrip(p).Distance;
+            if(z.Kind!=MovementLaunchKind.GrappleSwing)return distance;
+            double anchorDistance=TraversalGeometry.Length(p-TraversalGeometry.Anchor(z));
+            return distance<=s.TraversalGrabReach&&anchorDistance>=.8&&anchorDistance<=z.Velocity.X?anchorDistance:double.PositiveInfinity;
+        }
+        bool verticalIntent=Math.Abs(input.AimY)>.2;
+        bool touchingLadder=s.LadderEnabled&&_launchZones.Any(z=>TraversalAttachment.TouchesClimbPath(z,_bounds));
+        // Let held vertical input acquire again after the short dismount grace.
+        // A fresh vertical press or leaving the climb path rearms immediately.
+        if(!verticalIntent||!touchingLadder)_climbRegrabTicks=0;
+        else if(_climbRegrabTicks>0)_climbRegrabTicks--;
+        // A deliberate grab takes priority over automatic climbing at a cable junction.
+        // Validate the new constraint before replacing the existing one; a failed grab
+        // must not detach a climber or spend a jump/dash charge.
+        bool onClimb=target is not null&&TraversalGeometry.IsClimb(target.Kind);
+        bool preferZip=freshGrab&&s.ZipLineEnabled&&!input.JumpPressed&&!input.DashPressed&&_actionTicks==0&&
+            _advancedMode!=AdvancedMovementMode.Dive&&_ledgeId==0&&
+            (onClimb||_attachment.Id==0&&verticalIntent&&touchingLadder);
+        if(preferZip)
+        {
+            var standing=new Aabb(_bounds.Min,new Vector2D(_bounds.Right,_bounds.Bottom+_standingHeight));
+            var origin=standing.Center;
+            var zip=_launchZones.Where(z=>z.Kind==MovementLaunchKind.ZipLine)
+                .Select(z=>{var path=TraversalGeometry.Path(z);var point=TraversalGeometry.Closest(origin,path.Start,path.End);
+                    return (Zone:z,Point:point,Distance:TraversalGeometry.Length(point-origin));})
+                .Where(x=>x.Distance<=s.TraversalGrabReach)
+                .OrderBy(x=>x.Distance).ThenBy(x=>x.Zone.Id)
+                .FirstOrDefault(x=>SurfaceLocomotion.TraversalBodyPathClear(standing,x.Point-origin,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds));
+            if(zip.Zone is not null&&ResizeAdvanced(_standingHeight))
+            {
+                target=zip.Zone;p=_bounds.Center;
+                _attachment=TraversalAttachment.Begin(target,_velocity,s);_advancedActivations++;
+                _wallId=_wallGrace=_wallLock=_wallClingUsed=0;_ledgeId=0;_mantling=false;
+            }
+        }
+        if(_attachment.Id!=0)
+        {
+            bool ladder=target is not null&&TraversalGeometry.IsClimb(target.Kind);
+            // Ladders remain attached at neutral input. Deliberate lateral input
+            // without vertical intent walks off; jump and dash also detach.
+            bool leaveLadder=ladder&&(!TraversalAttachment.TouchesClimbPath(target!,_bounds)||
+                !verticalIntent&&(Math.Abs(input.AimX)>.2||direction!=HorizontalDirection.Neutral));
+            bool validDash=input.DashPressed&&s.DashEnabled&&_dashCooldown==0&&(_grounded||_airDashes>0);
+            bool release=target is null||!TraversalGeometry.Enabled(target.Kind,s)||
+                (ladder?leaveLadder:!input.GrabHeld)||input.JumpPressed||validDash||_attachment.Finished;
+            if(!release&&target is { } t&&(TraversalGeometry.IsSwing(t.Kind)||TraversalGeometry.IsGrapple(t.Kind)))
+            {
+                // A held flexible rope can bend around contact. LOS is an acquisition rule,
+                // not a release rule; the motor still sweeps every actual movement.
+                release=TraversalGeometry.IsSwing(t.Kind)?RopeFor(t) is null:!ClearLine(TraversalGeometry.Anchor(t));
+            }
+            if(release)
+            {
+                var v=_velocity;bool climb=target is { } c&&TraversalGeometry.IsClimb(c.Kind);
+                if(target is { } rail&&rail.Kind==MovementLaunchKind.ZipLine&&_attachment.Finished)
+                {var path=TraversalGeometry.Path(rail);if(TraversalGeometry.Length(p-path.End)<.02)v=TraversalGeometry.Unit(path.End-path.Start)*_attachment.Speed;}
+                if(ladder)_climbRegrabTicks=verticalIntent?ClimbRegrabDelayTicks:0;
+                _attachment=default;_wallDetachTicks=6;_advancedMode=AdvancedMovementMode.TraversalRelease;_advancedActivations++;started=false;
+                // Jump detaches without spending an air jump. Climbing/zip/pull releases
+                // may add an authored upward boost; swings preserve the actual tangent.
+                if(input.JumpPressed&&!(target is { } swing&&TraversalGeometry.IsSwing(swing.Kind)))v=new(v.X,Math.Max(v.Y,s.TraversalJumpRise));
+                if(climb&&input.JumpPressed)v=new(input.AimX*3,v.Y);
+                // A valid fresh dash replaces the attachment immediately. It still consumes
+                // the ordinary air charge/cooldown and uses normal collision termination.
+                if(input.DashPressed&&!input.JumpPressed&&s.DashEnabled&&_dashCooldown==0&&(_grounded||_airDashes>0))
+                {
+                    if(!_grounded)_airDashes--;
+                    _actionVelocity=AdvancedMovementSettings.Aim(s.DashAim,input.AimX,input.AimY,_facing)*s.DashSpeed;
+                    _dashBufferTicks=0;_advancedMode=AdvancedMovementMode.Dash;_actionTicks=s.DashTicks;_dashCooldown=s.DashCooldownTicks;_advancedActivations++;direction=HorizontalDirection.Neutral;
+                    return IncludeOneWays(new(null,_actionVelocity,false,false,0,0,false,0,0));
+                }
+                return IncludeOneWays(new(v,null,false,false,0,0,false,0,0));
+            }
+        }
+        else if((freshGrab||verticalIntent&&touchingLadder&&_climbRegrabTicks==0)&&!input.JumpPressed&&!input.DashPressed&&_actionTicks==0&&_advancedMode!=AdvancedMovementMode.Dive&&_ledgeId==0)
+        {
+            target=_launchZones.Where(z=>z.Kind!=MovementLaunchKind.PoleVault&&TraversalGeometry.Enabled(z.Kind,s)&&
+                    (!preferZip||z.Kind!=MovementLaunchKind.ZipLine)&&
+                    (TraversalGeometry.IsClimb(z.Kind)?verticalIntent&&_climbRegrabTicks==0&&TraversalAttachment.TouchesClimbPath(z,_bounds):freshGrab))
+                .Select(z=>(Zone:z,Distance:AcquireDistance(z)))
+                .Where(x=>double.IsFinite(x.Distance)&&(TraversalGeometry.IsClimb(x.Zone.Kind)||TraversalGeometry.IsGrapple(x.Zone.Kind)||x.Distance<=s.TraversalGrabReach))
+                .OrderBy(x=>TraversalGeometry.IsGrapple(x.Zone.Kind)?1:0).ThenBy(x=>x.Distance).ThenBy(x=>x.Zone.Id)
+                .Select(x=>x.Zone).FirstOrDefault(z=>
+                {
+                    if(TraversalGeometry.IsSwing(z.Kind))return RopeFor(z) is { } rope&&ClearLine(z.Kind==MovementLaunchKind.GrappleSwing?TraversalGeometry.Anchor(z):rope.Position(rope.ClosestGrip(p).Grip));
+                    if(TraversalGeometry.IsSwing(z.Kind)||TraversalGeometry.IsGrapple(z.Kind))return ClearLine(TraversalGeometry.Anchor(z));
+                    var path=TraversalGeometry.Path(z);return ClearLine(TraversalGeometry.Closest(p,path.Start,path.End));
+                });
+            if(target is not null&&ResizeAdvanced(_standingHeight))
+            {
+                p=_bounds.Center;
+                if(!double.IsFinite(AcquireDistance(target))||
+                    TraversalGeometry.IsClimb(target.Kind)&&!TraversalAttachment.TouchesClimbPath(target,_bounds))return null;
+                _attachment=RopeFor(target) is { } rope?new TraversalAttachment(target.Id,0,Grip:rope.ClosestGrip(p).Grip):TraversalAttachment.Begin(target,_velocity,s);_advancedActivations++;
+                _wallId=_wallGrace=_wallLock=_wallClingUsed=0;_ledgeId=0;_mantling=false;
+            }
+        }
+        if(_attachment.Id==0||target is null)return null;
+        started=false;direction=HorizontalDirection.Neutral;_actionTicks=0;
+        _advancedMode=TraversalGeometry.Mode(target.Kind);
+        if(RopeFor(target) is { } chain)
+        {
+            double oldGrip=_attachment.Grip;
+            double proposed=chain.ClimbGrip(oldGrip,verticalIntent&&target.SwingClimbEnabled?input.AimY:0,s.LadderSpeed,duration);
+            bool climbing=false;
+            if(Math.Abs(proposed-oldGrip)>1e-10)
+            {
+                var nextGrip=chain.Position(proposed);
+                // Reject climb destinations inside geometry without dropping the
+                // current grip. The motor still sweeps the entire actual path.
+                if(ClearLine(nextGrip)&&SurfaceLocomotion.CanOccupy(_bounds.Translated(nextGrip-p),_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds+duration))
+                {
+                    _attachment=_attachment with {Grip=proposed};climbing=true;
+                }
+            }
+            var delta=chain.Position(_attachment.Grip)-p;
+            // Climbing adds bounded relative travel to the moving grip; it must
+            // not consume the available swing speed or teleport the character.
+            double limit=Math.Max(s.TraversalAlignSpeed,s.SwingMaxSpeed)+(climbing?s.LadderSpeed:0);
+            var v=TraversalGeometry.Limited(delta*(1/duration),limit);
+            _attachment=_attachment with {Speed=TraversalGeometry.Length(v)};
+            return IncludeOneWays(new(null,v,false,false,0,0,false,0,0){Attachment=true,HoldRopeOnBlock=true});
+        }
+        var climbInput=TraversalGeometry.IsClimb(target.Kind)&&!verticalIntent?input with {AimY=0}:input;
+        var plan=_attachment.Plan(target,p,climbInput,s,duration);_attachment=plan.State;
+        return IncludeOneWays(new(null,plan.Velocity,false,false,0,0,false,0,0)
+            {Attachment=true,HoldClimbOnVerticalBlock=TraversalGeometry.IsClimb(target.Kind)});
+    }
+    private bool VaultPathClear(MovementLaunchZone zone,Aabb body,bool fromLeft)
+    {
+        // Preflight the whole authored route against current solids, then let the
+        // existing motor sweep each actual tick against live geometry.
+        var origin=body.Center;var prior=origin;
+        int samples=Math.Max(24,(int)Math.Ceiling(zone.Bounds.Width*4));
+        for(int i=1;i<=samples;i++)
+        {
+            var next=TraversalGeometry.VaultPosition(zone,origin,fromLeft,body.Height,i/(double)samples);
+            if(!SurfaceLocomotion.TraversalBodyPathClear(body.Translated(prior-origin),next-prior,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds))return false;
+            prior=next;
+        }
+        return true;
+    }
+    private AdvancedSurfaceIntent PlanVault(MovementLaunchZone zone,double duration)
+    {
+        double elapsed=Math.Min(zone.Velocity.X,_attachment.VaultElapsed+duration);
+        var next=TraversalGeometry.VaultPosition(zone,_attachment.VaultOrigin,_attachment.VaultFromLeft,_bounds.Height,elapsed/zone.Velocity.X);
+        var velocity=(next-_bounds.Center)*(1/duration);
+        _attachment=_attachment with {VaultElapsed=elapsed,Speed=TraversalGeometry.Length(velocity),Finished=elapsed>=zone.Velocity.X-1e-9};
+        _advancedMode=AdvancedMovementMode.PoleVault;_actionTicks=0;
+        return IncludeOneWays(new(null,velocity,false,false,0,0,false,0,0){Attachment=true});
+    }
+    private AdvancedSurfaceIntent PrepareAdvanced(ref bool started,ref HorizontalDirection direction,ref HorizontalMotionProfile ground,ref HorizontalMotionProfile air,double duration)
+    {
+        var s=_advanced!;var input=_advancedInput;_advancedInput=default;
+        if(!s.DashEnabled){input=input with {DashPressed=false};_dashBufferTicks=0;}
+        if(direction!=HorizontalDirection.Neutral)_facing=(int)direction;
+        if(_dashCooldown>0)_dashCooldown--;
+        if(_wallDetachTicks>0)_wallDetachTicks--;
+        if(_dropId!=0&&!_oneWays.Any(z=>z.Id==_dropId&&_bounds.Top>=z.BoundsAt(_elapsedSeconds).Bottom&&_bounds.Right>z.BoundsAt(_elapsedSeconds).Left&&_bounds.Left<z.BoundsAt(_elapsedSeconds).Right))_dropId=0;
+        bool freshGrab=input.GrabHeld&&!_grabWasHeld;_grabWasHeld=input.GrabHeld;
+        if(_grabBufferTicks>0)_grabBufferTicks--;
+        if(!input.GrabHeld||input.JumpPressed||input.DashPressed)_grabBufferTicks=0;
+        else if(freshGrab&&_attachment.Id==0&&_ledgeId==0&&s.GrabBufferTicks>0)_grabBufferTicks=s.GrabBufferTicks+1;
+        freshGrab|=input.GrabHeld&&_grabBufferTicks>0&&_attachment.Id==0&&_ledgeId==0;
+        if(_dashBufferTicks>0)_dashBufferTicks--;
+        // A queued dash never releases a traversal constraint or leaks out of water.
+        bool dashEligible=_dashCooldown==0&&(_grounded||_airDashes>0)&&_actionTicks==0&&_advancedMode!=AdvancedMovementMode.Dive;
+        if(input.JumpPressed||started||_attachment.Id!=0||_ledgeId!=0||_waterId!=0)_dashBufferTicks=0;
+        else if(input.DashPressed&&!dashEligible&&s.DashBufferTicks>0)_dashBufferTicks=s.DashBufferTicks+1;
+        if(!input.DashPressed&&_dashBufferTicks>0&&dashEligible)input=input with {DashPressed=true};
+        var water=s.SwimmingEnabled&&_waterZones.Length!=0?WaterMovement.Select(_bounds,_waterZones,_waterId):null;
+        _submersion=water is null?0:WaterMovement.Submersion(_bounds,water.Bounds);
+        // A surface jump cannot re-enter water on its upward departure.
+        if(_waterExit&&(water is null||_velocity.Y<=0))_waterExit=false;
+        if(water is not null&&!_waterExit)
+        {
+            // Deliberate grabs at the surface may hand off to an existing rope/ladder.
+            if(_submersion<.8&&input.GrabHeld&&(_attachment.Id!=0||freshGrab)&&
+                PrepareAttachment(s,input,freshGrab,duration,ref started,ref direction) is { } handoff)
+            { _waterId=0;return handoff; }
+            _dashBufferTicks=0;
+            bool entering=_waterId==0;
+            _waterId=water.Id;
+            if(entering)_advancedActivations++;
+            _attachment=default;_ledgeId=0;_mantling=false;_actionTicks=0;
+            _wallId=_wallGrace=_wallLock=_wallClingUsed=0;
+            ResizeAdvanced(_standingHeight);
+            started=false;
+            double x=Math.Abs(input.AimX)>.01?input.AimX:(int)direction;
+            double y=input.AimY;
+            direction=HorizontalDirection.Neutral;
+            bool surface=_bounds.Center.Y>=water.Bounds.Top-.25;
+            if(surface&&input.JumpPressed&&water.Water.SurfaceJumpEnabled&&y>=-.2)
+            {
+                started=true;_waterExit=true;_waterId=0;_advancedMode=AdvancedMovementMode.WaterExit;_advancedActivations++;
+                return IncludeOneWays(new(new Vector2D(_velocity.X,water.Water.SurfaceJumpSpeed),null,false,false,0,0,false,0,0));
+            }
+            if(input.DivePressed)y=-1;
+            if(input.JumpPressed&&!surface)y=1;
+            _advancedMode=surface&&y>=-.2?AdvancedMovementMode.SurfaceSwim:AdvancedMovementMode.UnderwaterSwim;
+            var v=WaterMovement.PlanVelocity(_bounds,_velocity,water,x,y,duration,s.SwimSpeedMultiplier);
+            if(input.DivePressed)v=new(v.X,Math.Min(v.Y,-water.Water.SwimMaxSpeed*s.SwimSpeedMultiplier*.65));
+            return IncludeOneWays(new(null,v,false,false,0,0,false,0,0){Swimming=true});
+        }
+        if(_waterId!=0||_advancedMode is AdvancedMovementMode.SurfaceSwim or AdvancedMovementMode.UnderwaterSwim)
+        { _waterId=0;_advancedMode=AdvancedMovementMode.Ordinary; }
+        if(_waterExit){started=false;input=input with {JumpPressed=false,GlideHeld=false};}
+
+        if(PrepareAttachment(s,input,freshGrab,duration,ref started,ref direction) is { } traversal)return traversal;
+        if(input.JumpPressed&&input.Crouch&&CanDropThrough)
+        {
+            _dropId=_surfaceSupport!.Value.Id;_surfaceSupport=null;_grounded=false;started=false;_actionTicks=0;_ledgeId=0;_mantling=false;
+            _advancedMode=AdvancedMovementMode.DropThrough;_advancedActivations++;
+            return IncludeOneWays(new(new Vector2D(_velocity.X,-2),null,false,false,0,0,false,0,0));
+        }
+        // A released grab starts a new attachment budget. Down/up reversal does not.
+        if(!input.GrabHeld)_wallClingUsed=0;
+        bool groundClimb=_grounded&&input.GrabHeld&&input.AimY>.2&&s.WallClimbEnabled;
+        var wall= (!_grounded||groundClimb)?SurfaceLocomotion.FindWall(_bounds,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds,_launchZones,0,s.WallAngleDegrees):null;
+        if(wall is { } contact)
+        {
+            if(_wallId!=contact.Id){_wallClingUsed=0;if(s.WallResetsCharges){_airJumps=s.AvailableAirJumps;_airDashes=s.AirDashes;}}
+            _wallId=contact.Id;_wallNormal=contact.Normal;_wallVelocity=contact.Velocity;_wallGrace=contact.CanJump?s.WallGraceTicks+1:0;
+        }
+        else { _wallId=0;if(_wallGrace>0)_wallGrace--; }
+        if(_grounded){_wallGrace=_wallLock=_wallClingUsed=0;if(!_mantling){_ledgeId=0;}}
+        // Mantle only from an actual static box ledge; never translate directly to the destination.
+        if(_ledgeId!=0)
+        {
+            if(input.AimY<-.5)
+            { _ledgeId=0;_mantling=false;_wallDetachTicks=10;_wallGrace=0;started=false;_advancedMode=AdvancedMovementMode.Ordinary;
+                return IncludeOneWays(new(new Vector2D(_velocity.X,-1),null,false,false,0,0,false,0,0)); }
+            if(!s.LedgeEnabled||input.DashPressed||!_mantling&&input.JumpPressed&&input.AimX*_wallNormal.X>.5)
+            { _ledgeId=0;_mantling=false; }
+            else
+            {
+                if(input.AimY>.5||input.JumpPressed)_mantling=true;
+                Vector2D move=default;
+                if(_mantling)
+                {
+                    var delta=_ledgeTarget.Center-_bounds.Center;
+                    double limit=s.MantleSpeed/60;
+                    if(Math.Abs(delta.Y)>1e-5)move=new(0,Math.Clamp(delta.Y,-limit,limit)*60);
+                    else if(Math.Abs(delta.X)>1e-5)move=new(Math.Clamp(delta.X,-limit,limit)*60,0);
+                    else{_ledgeId=0;_mantling=false;}
+                }
+                if(_ledgeId!=0){started=false;direction=HorizontalDirection.Neutral;_actionTicks=0;_advancedMode=_mantling?AdvancedMovementMode.Mantle:AdvancedMovementMode.LedgeHang;
+                    return IncludeOneWays(new(null,move,false,false,0,0,false,0,0));}
+            }
+        }
+        if(!_grounded&&s.WallJumpEnabled&&input.JumpPressed&&(wall is {CanJump:true}||_wallGrace>0)&&_wallLock==0&&_actionTicks==0)
+        {
+            started=false;_wallLock=s.WallJumpLockTicks;_wallLockDirection=Math.Sign(_wallNormal.X);_wallGrace=0;_advancedMode=AdvancedMovementMode.WallJump;_advancedActivations++;
+            direction=_wallNormal.X>0?HorizontalDirection.Right:HorizontalDirection.Left;
+            air=ScaleProfile(air,Math.Max(1,s.WallJumpSpeed/air.MaximumSpeed));
+            if(s.WallResetsCharges){_airJumps=s.AvailableAirJumps;_airDashes=s.AirDashes;}
+            return IncludeOneWays(new(new Vector2D(Math.Sign(_wallNormal.X)*s.WallJumpSpeed,s.WallJumpRise)+_wallVelocity,null,false,false,0,0,false,0,0));
+        }
+        bool wallLock=_wallLock>0;
+        if(wallLock){_wallLock--;direction=_wallLockDirection>0?HorizontalDirection.Right:HorizontalDirection.Left;air=ScaleProfile(air,Math.Max(1,s.WallJumpSpeed/air.MaximumSpeed));}
+        if(_wallDetachTicks==0&&!wallLock&&!started&&!input.JumpPressed&&!input.DashPressed&&_actionTicks==0&&_advancedMode!=AdvancedMovementMode.Dive&&wall is { } w&&(!_grounded||groundClimb&&w.CanClimb))
+        {
+            bool toward=input.AimX*w.Normal.X<-.2||(int)direction*w.Normal.X<0;
+            if(!_grounded&&s.LedgeEnabled&&w.CanGrab&&w.StaticBox&&input.GrabHeld&&input.AimY>=-.5&&_velocity.Y<=0&&_bounds.Top>=w.Bounds.Top-s.LedgeGrabTolerance&&_bounds.Top<=w.Bounds.Top+s.LedgeGrabTolerance&&_bounds.Bottom<w.Bounds.Top-.15)
+            {
+                double x=w.Normal.X<0?w.Bounds.Left+_bounds.Width*.5+.03:w.Bounds.Right-_bounds.Width*.5-.03;
+                var target=_bounds.Translated(new Vector2D(x-_bounds.Center.X,w.Bounds.Top+SurfaceLocomotion.Skin*2-_bounds.Bottom));
+                var raised=_bounds.Translated(new Vector2D(0,target.Bottom-_bounds.Bottom));
+                if(SurfaceLocomotion.CanOccupy(target,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds)&&SurfaceLocomotion.CanOccupy(raised,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds))
+                {_ledgeId=w.Id;_ledgeTarget=target;_mantling=false;_advancedMode=AdvancedMovementMode.LedgeHang;_advancedActivations++;direction=HorizontalDirection.Neutral;return IncludeOneWays(new(null,Vector2D.Zero,false,false,0,0,false,0,0));}
+            }
+            if(input.GrabHeld&&w.CanGrab&&(s.WallClingTicks==0||_wallClingUsed<s.WallClingTicks)&&(s.WallClingEnabled||s.WallClimbEnabled&&w.CanClimb))
+            {
+                bool climb=s.WallClimbEnabled&&w.CanClimb&&Math.Abs(input.AimY)>.2;
+                if(climb||s.WallClingEnabled){
+                    if(s.WallClingTicks>0)_wallClingUsed++;
+                    // Vertical aim belongs to traversal while grabbed, not to crouch.
+                    ResizeAdvanced(_standingHeight);
+                    _advancedMode=climb?AdvancedMovementMode.WallClimb:AdvancedMovementMode.WallCling;direction=HorizontalDirection.Neutral;
+                    return IncludeOneWays(new(null,w.Velocity+new Vector2D(0,climb?input.AimY*s.WallClimbSpeed:0),false,false,0,0,false,0,0));}
+            }
+            if(!_grounded&&s.WallSlideEnabled&&toward&&_velocity.Y<=w.Velocity.Y)
+            {_advancedMode=AdvancedMovementMode.WallSlide;return IncludeOneWays(new(null,null,false,false,0,0,true,1,s.WallSlideSpeed));}
+        }
+        if(_grounded){_airJumps=s.AvailableAirJumps;_airDashes=s.AirDashes;}
+        bool wasSliding=_advancedMode==AdvancedMovementMode.Slide;
+        if(_actionTicks<=0&&_advancedMode!=AdvancedMovementMode.Dive)_advancedMode=AdvancedMovementMode.Ordinary;
+        if(_advancedMode==AdvancedMovementMode.Dive&&_grounded)_advancedMode=AdvancedMovementMode.Ordinary;
+        bool busy=_actionTicks>0||_advancedMode==AdvancedMovementMode.Dive;
+        Vector2D? launch=null;
+        // A fresh press may use an air charge only if the ordinary buffered/coyote jump did not win.
+        if(!wallLock&&!busy&&!started&&!_grounded&&input.JumpPressed&&_airJumps>0)
+        { _airJumps--;started=true;_advancedMode=AdvancedMovementMode.AirJump;_advancedActivations++; }
+        if(started&&busy){_actionTicks=0;_advancedMode=AdvancedMovementMode.Ordinary;busy=false;}
+        if(!busy&&!started&&s.DashEnabled&&input.DashPressed&&_dashCooldown==0&&(_grounded||_airDashes>0))
+        {
+            if(!_grounded)_airDashes--;
+            _actionVelocity=AdvancedMovementSettings.Aim(s.DashAim,input.AimX,input.AimY,_facing)*s.DashSpeed;
+            _dashBufferTicks=0;_advancedMode=AdvancedMovementMode.Dash;_actionTicks=s.DashTicks;_dashCooldown=s.DashCooldownTicks;_advancedActivations++;busy=true;
+        }
+        if(!busy&&!started&&s.RollEnabled&&input.RollPressed&&_grounded)
+        { _actionVelocity=new(_facing*s.RollSpeed,0);_advancedMode=AdvancedMovementMode.Roll;_actionTicks=s.RollTicks;_advancedActivations++;busy=true; }
+        if(!busy&&!started&&s.DiveEnabled&&input.DivePressed&&!_grounded)
+        { _advancedMode=AdvancedMovementMode.Dive;_actionVelocity=new(0,-s.DiveSpeed);_advancedActivations++;busy=true; }
+        if(!busy&&!started&&s.LaunchEnabled)
+        {
+            if(s.PogoEnabled&&input.PogoPressed&&!_grounded&&_velocity.Y<=0&&SurfaceLocomotion.FindPogo(_bounds,_surfaceTerrain!,_surfacePlatforms,_elapsedSeconds,_launchZones,s.PogoReach,out var pogo))
+            {launch=pogo;_advancedMode=AdvancedMovementMode.Bounce;_advancedActivations++;}
+            var nearby=_launchZones.Where(z=>AabbCollisionDetector.Overlaps(_bounds,z.Bounds)).OrderBy(z=>z.Id).ToArray();
+            if(!nearby.Any(z=>z.Id==_lastLaunchZone))_lastLaunchZone=0;
+            var selected=nearby.FirstOrDefault(z=>z.Id!=_lastLaunchZone&&(z.Kind switch
+            { MovementLaunchKind.Bounce=>s.BounceEnabled&&_grounded,MovementLaunchKind.Pogo=>s.PogoEnabled&&input.PogoPressed&&!_grounded&&_velocity.Y<=0,_=>false }));
+            if(launch is null&&selected is not null)
+            {
+                launch=selected.Velocity;
+                _lastLaunchZone=selected.Id;_advancedMode=AdvancedMovementMode.Bounce;_advancedActivations++;
+            }
+        }
+        bool rolling=_advancedMode==AdvancedMovementMode.Roll&&_actionTicks>0;
+        bool sliding=!busy&&!started&&launch is null&&s.SlideEnabled&&input.Crouch&&_grounded&&
+            (Math.Abs(_velocity.X-_surfaceExternalVelocity.X)>=s.SlideEntrySpeed||(wasSliding&&Math.Abs(_velocity.X-_surfaceExternalVelocity.X)>.2));
+        bool reduced=rolling||sliding||s.CrouchEnabled&&input.Crouch;
+        ResizeAdvanced(reduced?_standingHeight*s.CrouchHeightFraction:_standingHeight);
+        if(!busy&&!started&&launch is null)
+        {
+            if(sliding)_advancedMode=AdvancedMovementMode.Slide;
+            else if(_bounds.Height<_standingHeight-1e-6){_advancedMode=AdvancedMovementMode.Crouch;ground=ScaleProfile(ground,s.CrawlSpeedMultiplier);air=ScaleProfile(air,s.CrawlSpeedMultiplier);}
+            else if(s.SprintEnabled&&input.Sprint&&_grounded){_advancedMode=AdvancedMovementMode.Sprint;ground=ScaleProfile(ground,s.SprintSpeedMultiplier);}
+            else if(s.GlideEnabled&&input.GlideHeld&&!_grounded&&_velocity.Y<0)_advancedMode=AdvancedMovementMode.Glide;
+        }
+        Vector2D? forced=_advancedMode is AdvancedMovementMode.Dash or AdvancedMovementMode.Roll or AdvancedMovementMode.Dive?_actionVelocity:null;
+        if(forced is not null||sliding)direction=HorizontalDirection.Neutral;
+        return IncludeOneWays(new(launch,forced,rolling,sliding,s.SlideDeceleration,s.SlideMaximumSpeed,_advancedMode==AdvancedMovementMode.Glide,s.GlideGravityMultiplier,s.GlideFallSpeed));
+    }
 
     /// <summary>Install the true-shape geometry for the experimental surface path.
     /// Only shaped worlds opt in; regular worlds retain analytical locomotion.</summary>
@@ -77,14 +524,54 @@ public sealed class CharacterMovementController
     private CharacterControlStepResult StepSurface(double duration,HorizontalDirection direction,bool jump,bool release,bool grace,double external)
     {
         bool started=jump&&(_grounded||grace)&&!_surfaceJumping;
+        var ground=_groundMotion;var air=_airMotion;
+        AdvancedSurfaceIntent intent=default;
+        var previousAttachment=_attachment;
+        if(_advanced is { } settings)
+        {
+            intent=PrepareAdvanced(ref started,ref direction,ref ground,ref air,duration);
+            if(started)_ceilingCorrections=0;
+            intent=intent with {CeilingCorrectionDistance=_bounds.Width*settings.CeilingCorrectionWidthFraction,
+                CeilingCorrectionsRemaining=Math.Max(0,settings.MaximumCeilingCorrections-_ceilingCorrections)};
+        }
         var result=SurfaceLocomotion.Step(_bounds,_velocity,_surfaceSupport,_grounded,_surfaceJumping,_surfaceFlight,started,release,
-            external,_surfaceExternalVelocity,direction,_groundMotion,_airMotion,_heldFlight,_releaseConstraints,_descentConstraints,_gravity,_elapsedSeconds,_elapsedSeconds+duration,
-            _surfaceTerrain!,_surfacePlatforms,_surfaceSlope);
+            external,_surfaceExternalVelocity,direction,ground,air,_heldFlight,_releaseConstraints,_descentConstraints,_gravity,_elapsedSeconds,_elapsedSeconds+duration,
+            _surfaceTerrain!,_surfacePlatforms,_surfaceSlope,intent);
         if(result.Crush is { } crush)return new CharacterControlStepResult(_bounds,_velocity,_grounded,IsJumping,false,_jumpsStarted,_elapsedSeconds,duration,result.Contacts){Crush=crush};
         _bounds=result.Bounds;_velocity=result.Velocity;_surfaceSupport=result.Ground;_grounded=result.Ground is not null;
         _surfaceJumping=result.Jumping;_surfaceFlight=result.JumpFlight;_jumpMotor=null;_supportPlatform=null;_onMovingPlatform=false;_elapsedSeconds+=duration;
         _surfaceExternalVelocity=result.RealizedExternal;_externalHorizontalSpeed=_surfaceExternalVelocity.X;if(started)_jumpsStarted++;
         LastSurfaceSubsteps=result.Substeps;
+        if(_advanced is not null)
+        {
+            _ceilingCorrections+=result.CeilingCorrections;
+            // Consume a dash request only at activation, not on every tick of an ongoing dash.
+            if(_attachment.Id!=0||_ledgeId!=0||intent.Swimming||_waterExit)_dashBufferTicks=0;
+            if(_attachment.Id!=0||_ledgeId!=0)_grabBufferTicks=0;
+            if(_actionTicks>0)_actionTicks--;
+            if(result.OverrideBlocked&&result.RetainedAttachment&&_attachment.Id!=0)
+            {
+                // Contact stops travel, not a retained ladder or rope constraint.
+                // No stale climb speed is available for a subsequent dismount.
+                _advancedImpacts++;
+                // A failed climb must not advance the material grip past the
+                // obstruction. Keep the last committed grip when climbing a rope.
+                if(_attachment.Grip>=0&&previousAttachment.Id==_attachment.Id)
+                    _attachment=_attachment with {Grip=previousAttachment.Grip,Speed=0};
+                else _attachment=_attachment with {Speed=0};
+            }
+            else if(result.OverrideBlocked||(_advancedMode==AdvancedMovementMode.Roll&&!_grounded)||(_advancedMode==AdvancedMovementMode.Dive&&_grounded))
+            {
+                if(_advancedMode==AdvancedMovementMode.PoleVault)_velocity=Vector2D.Zero;
+                if(_advancedMode==AdvancedMovementMode.LadderClimb)_climbRegrabTicks=ClimbRegrabDelayTicks;
+                _advancedImpacts++;_actionTicks=0;_advancedMode=AdvancedMovementMode.Ordinary;_ledgeId=0;_mantling=false;_attachment=default;
+            }
+            if(_advancedMode==AdvancedMovementMode.PoleVault&&_attachment.Finished)_velocity=Vector2D.Zero;
+            if(intent.Swimming){_grounded=false;_surfaceSupport=null;}
+            var committedWater=_advanced.SwimmingEnabled&&_waterZones.Length!=0?WaterMovement.Select(_bounds,_waterZones,_waterId):null;
+            _submersion=committedWater is null?0:WaterMovement.Submersion(_bounds,committedWater.Bounds);
+            if(_grounded){_airJumps=_advanced.AvailableAirJumps;_airDashes=_advanced.AirDashes;}
+        }
         LastStepAssists=[];LastStepRecoveries=[];LastStepContactTrace=[];LastFault=null;
         return Snapshot(started,duration,result.Contacts);
     }

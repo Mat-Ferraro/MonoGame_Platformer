@@ -18,7 +18,7 @@ public static class LdtkLevelGym
         CollisionAssistancePolicy assistance,
         SimulationFaultSensitivity sensitivity,
         int inputSourceId,
-        long worldInstanceId)
+        long worldInstanceId, AdvancedMovementSettings? advanced=null, IReadOnlyList<MovementLaunchZone>? launchZones=null)
     {
         ArgumentNullException.ThrowIfNull(level);
         var ground = HorizontalMotionSolver.Solve(MovementGymTuning.Baseline.Ground);
@@ -33,6 +33,7 @@ public static class LdtkLevelGym
             assistancePolicy: assistance,
             faultPolicy: new SimulationFaultPolicy(sensitivity),
             worldInstanceId: worldInstanceId);
+        if(advanced is not null)world.ConfigureAdvancedMovement(advanced,launchZones??level.World.MovementLaunchZones);
         world.AddPlayer(new WorldPlayerSlotRegistration(1, 1001,
             level.StartSpawnId, inputSourceId));
         return world;

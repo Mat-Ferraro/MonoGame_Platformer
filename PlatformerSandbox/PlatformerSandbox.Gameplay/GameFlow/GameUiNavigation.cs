@@ -5,12 +5,12 @@ using System.Diagnostics;
 
 namespace PlatformerSandbox.Gameplay.GameFlow;
 
-public enum GameUiScreen { Title, Pause, Settings, Controls, LevelSelect, Graphics }
+public enum GameUiScreen { Title, Pause, Settings, Controls, LevelSelect, Graphics, MovementLevelSelect, WallLevelSelect, AttachmentLevelSelect, AquaticLevelSelect, CombatLevelSelect }
 public enum GameUiCommand
 {
     PlayMovementGym, PlaySharedWorld, PlayAuthoredWorld, PlayMotionLab,
     Resume, Restart, Settings, Controls, ToggleHints, Back, ReturnToTitle, Quit,
-    PlayRouteLab, OpenLevelSelect, PlaySelectedLevel, Graphics
+    PlayRouteLab, OpenLevelSelect, PlaySelectedLevel, Graphics, OpenMovementLevels, OpenWallLevels, OpenAttachmentLevels, OpenAquaticLevels, OpenCombatLevels
 }
 public readonly record struct GameUiMenuItem(string Label, GameUiCommand Command,
     SceneDestination? Destination = null);
@@ -48,6 +48,47 @@ public static class GameLevelMenuCatalog
                 new SceneDestination(GameLevelIds.MovementGym))
         });
 
+    public static IReadOnlyList<GameUiMenuItem> MovementItems { get; }=Array.AsReadOnly(new GameUiMenuItem[]{
+        new("GROUND MOVEMENT LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_GROUND_MOVEMENT_LAB")),
+        new("POSTURE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_POSTURE_LAB")),
+        new("ROLL AND SLIDE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ROLL_SLIDE_LAB")),
+        new("JUMPING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_JUMPING_LAB")),
+        new("DASH LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_DASH_LAB")),
+        new("AERIAL MOVEMENT LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_AERIAL_MOVEMENT_LAB")),
+        new("LAUNCH AND BOUNCE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_LAUNCH_BOUNCE_LAB")),
+        new("MOVEMENT FORGIVENESS LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_MOVEMENT_FORGIVENESS_LAB")),
+        new("ATTACHMENT FORGIVENESS LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ATTACHMENT_FORGIVENESS_LAB")),
+        new("MOMENTUM TRANSITIONS LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_MOMENTUM_TRANSITIONS_LAB")),
+        new("ADVANCED TRAVERSAL LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ADVANCED_TRAVERSAL_LAB")),
+        new("ENGINE INTEGRATION LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ENGINE_INTEGRATION_LAB")),
+
+    });
+    public static IReadOnlyList<GameUiMenuItem> WallItems { get; }=Array.AsReadOnly(new GameUiMenuItem[]{
+        new("WALL SLIDE AND CLING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WALL_SLIDE_CLING_LAB")),
+        new("WALL JUMP LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WALL_JUMP_LAB")),
+        new("WALL CLIMBING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WALL_CLIMBING_LAB")),
+        new("LEDGE GRAB AND MANTLE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_LEDGE_MANTLE_LAB")),
+        new("ONE-WAY PLATFORM LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ONE_WAY_PLATFORM_LAB")),
+        new("WALL INTERACTION CHALLENGE",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WALL_CHALLENGE_LAB")),
+    });
+    public static IReadOnlyList<GameUiMenuItem> AttachmentItems { get; }=Array.AsReadOnly(new GameUiMenuItem[]{
+        new("LADDER CLIMBING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_LADDER_LAB")),
+        new("ROPE CLIMBING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ROPE_CLIMB_LAB")),
+        new("ROPE SWING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ROPE_SWING_LAB")),
+        new("POLE SWING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_POLE_SWING_LAB")),
+        new("POLE VAULT LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_POLE_VAULT_LAB")),
+        new("GRAPPLING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_GRAPPLE_LAB")),
+        new("ZIP LINE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ZIP_LINE_LAB")),
+        new("ATTACHMENT TRAVERSAL CHALLENGE",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_ATTACHMENT_CHALLENGE_LAB")),
+    });
+    public static IReadOnlyList<GameUiMenuItem> AquaticItems { get; }=Array.AsReadOnly(new GameUiMenuItem[]{
+        new("SWIMMING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_SWIMMING_LAB")),
+        new("DIVING LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_DIVING_LAB")),
+        new("WATER CURRENTS LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WATER_CURRENTS_LAB")),
+        new("WATER TRANSITIONS LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_WATER_TRANSITIONS_LAB")),
+        new("AQUATIC CHALLENGE LAB",GameUiCommand.PlaySelectedLevel,new SceneDestination("CM02_AQUATIC_CHALLENGE_LAB")),
+    });
+    public static IReadOnlyList<GameUiMenuItem> CombatItems { get; }=Array.AsReadOnly(GameLevelIds.CombatLabs.Select(id=>new GameUiMenuItem(id.Replace("GP01_", "").Replace('_',' '),GameUiCommand.PlaySelectedLevel,new SceneDestination(id))).ToArray());
     public static IReadOnlyList<GameUiMenuItem> Items => _items;
     public static bool IsLegacy(GameUiMenuItem item) => item.Destination?.LevelId is
         GameLevelIds.LightingIntegrationTest or GameLevelIds.EmissiveLightingLab or GameLevelIds.Phase21LightingLab or GameLevelIds.LightingBasics or GameLevelIds.MaterialShowcaseTest or GameLevelIds.LightTypesLab;
@@ -55,8 +96,13 @@ public static class GameLevelMenuCatalog
     {
         string[] order = { GameLevelIds.LdtkConnectedA, GameLevelIds.LightingPerformanceLab, GameLevelIds.LightingQualityLab,
             GameLevelIds.EngineScalabilityLab, GameLevelIds.PhysicsInteractionLab, GameLevelIds.RotationLab, GameLevelIds.SurfaceInteractionLab, GameLevelIds.EngineIntegrationLab, GameLevelIds.MovementGym };
-        var items = entries.Where(x => !IsLegacy(x)).OrderBy(x => Array.IndexOf(order,x.Destination?.LevelId)).ToList();
+        var items = entries.Where(x => !IsLegacy(x)&&!GameLevelIds.IsAdvancedMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsCombatLab(x.Destination?.LevelId)).OrderBy(x => Array.IndexOf(order,x.Destination?.LevelId)).ToList();
         // Retired labs remain direct-launchable for regression coverage, never listed here.
+        if(entries.Any(x=>GameLevelIds.IsAdvancedMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsWallMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsAttachmentMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsAquaticMovementLab(x.Destination?.LevelId)))items.Add(new("ADVANCED MOVEMENT LABS >",GameUiCommand.OpenMovementLevels));
+        if(entries.Any(x=>GameLevelIds.IsWallMovementLab(x.Destination?.LevelId)))items.Add(new("WALL AND LEDGE LABS >",GameUiCommand.OpenWallLevels));
+        if(entries.Any(x=>GameLevelIds.IsAttachmentMovementLab(x.Destination?.LevelId)))items.Add(new("ATTACHMENT TRAVERSAL LABS >",GameUiCommand.OpenAttachmentLevels));
+        if(entries.Any(x=>GameLevelIds.IsAquaticMovementLab(x.Destination?.LevelId)))items.Add(new("AQUATIC MOVEMENT LABS >",GameUiCommand.OpenAquaticLevels));
+        if(entries.Any(x=>GameLevelIds.IsCombatLab(x.Destination?.LevelId)))items.Add(new("COMBAT LABS >",GameUiCommand.OpenCombatLevels));
         items.Add(new("BACK", GameUiCommand.Back));
         return items.AsReadOnly();
     }
@@ -67,7 +113,7 @@ public static class GameLevelMenuCatalog
     {
         ArgumentNullException.ThrowIfNull(levelIds);
         var available = levelIds.ToHashSet(StringComparer.Ordinal);
-        var menu = _items.Where(x => x.Destination is SceneDestination destination &&
+        var menu = _items.Concat(MovementItems).Concat(WallItems).Concat(AttachmentItems).Concat(AquaticItems).Concat(CombatItems).Where(x => x.Destination is SceneDestination destination &&
             (destination.LevelId == GameLevelIds.MovementGym ||
              available.Contains(destination.LevelId))).ToArray();
         return Array.AsReadOnly(menu);
@@ -88,7 +134,7 @@ public static class GameMenuLayout
         {
             GameUiScreen.Controls => 260,
             GameUiScreen.Title => 242,
-            GameUiScreen.LevelSelect => 110 + entryCount * 30,
+            GameUiScreen.LevelSelect or GameUiScreen.MovementLevelSelect or GameUiScreen.WallLevelSelect or GameUiScreen.AttachmentLevelSelect or GameUiScreen.AquaticLevelSelect or GameUiScreen.CombatLevelSelect => 110 + entryCount * 30,
             _ => 242
         };
         height = Math.Min(height, Math.Max(140, viewportHeight - 32));
@@ -157,6 +203,7 @@ public sealed class GameUiNavigation
             GameUiScreen.LevelSelect =>
                 (scene == MajorSceneKind.Title && current == GameUiScreen.Title) ||
                 (scene == MajorSceneKind.Gameplay && current == GameUiScreen.Pause),
+            GameUiScreen.MovementLevelSelect or GameUiScreen.WallLevelSelect or GameUiScreen.AttachmentLevelSelect or GameUiScreen.AquaticLevelSelect or GameUiScreen.CombatLevelSelect => current==GameUiScreen.LevelSelect,
             GameUiScreen.Settings => current is GameUiScreen.Pause or GameUiScreen.Title,
             GameUiScreen.Controls or GameUiScreen.Graphics => current == GameUiScreen.Settings,
             _ => false
@@ -192,6 +239,11 @@ public sealed class GameFlowController : IDisposable
 {
     private readonly GameSceneCoordinator _scenes;
     private readonly IReadOnlyList<GameUiMenuItem> _levelMenuItems;
+    private readonly IReadOnlyList<GameUiMenuItem> _movementMenuItems;
+    private readonly IReadOnlyList<GameUiMenuItem> _wallMenuItems;
+    private readonly IReadOnlyList<GameUiMenuItem> _attachmentMenuItems;
+    private readonly IReadOnlyList<GameUiMenuItem> _aquaticMenuItems;
+    private readonly IReadOnlyList<GameUiMenuItem> _combatMenuItems;
     private readonly GameUiNavigation _ui = new();
     private readonly SceneTransitionCurtain _curtain = new();
     private bool _disposed;
@@ -204,6 +256,11 @@ public sealed class GameFlowController : IDisposable
         _scenes = new GameSceneCoordinator(factory);
         var catalog = levelMenuItems ?? GameLevelMenuCatalog.Items;
         _levelMenuItems = GameLevelMenuCatalog.Primary(catalog);
+        _combatMenuItems=catalog.Where(x=>GameLevelIds.IsCombatLab(x.Destination?.LevelId)).Append(new GameUiMenuItem("BACK",GameUiCommand.Back)).ToArray();
+        _aquaticMenuItems=catalog.Where(x=>GameLevelIds.IsAquaticMovementLab(x.Destination?.LevelId)).Append(new GameUiMenuItem("BACK",GameUiCommand.Back)).ToArray();
+        _attachmentMenuItems=catalog.Where(x=>GameLevelIds.IsAttachmentMovementLab(x.Destination?.LevelId)).Append(new GameUiMenuItem("BACK",GameUiCommand.Back)).ToArray();
+        _wallMenuItems=catalog.Where(x=>GameLevelIds.IsWallMovementLab(x.Destination?.LevelId)).Append(new GameUiMenuItem("BACK",GameUiCommand.Back)).ToArray();
+        _movementMenuItems=catalog.Where(x=>GameLevelIds.IsAdvancedMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsWallMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsAttachmentMovementLab(x.Destination?.LevelId)&&!GameLevelIds.IsAquaticMovementLab(x.Destination?.LevelId)).Append(new GameUiMenuItem("BACK",GameUiCommand.Back)).ToArray();
         if (_levelMenuItems.Count == 0)
             throw new ArgumentException("Level menu cannot be empty.", nameof(levelMenuItems));
     }
@@ -232,6 +289,11 @@ public sealed class GameFlowController : IDisposable
             new("QUIT", GameUiCommand.Quit)
         ],
         GameUiScreen.LevelSelect => _levelMenuItems,
+        GameUiScreen.MovementLevelSelect => _movementMenuItems,
+        GameUiScreen.WallLevelSelect => _wallMenuItems,
+        GameUiScreen.AttachmentLevelSelect => _attachmentMenuItems,
+        GameUiScreen.AquaticLevelSelect => _aquaticMenuItems,
+        GameUiScreen.CombatLevelSelect => _combatMenuItems,
         GameUiScreen.Pause =>
         [
             new("RESUME", GameUiCommand.Resume),
@@ -362,7 +424,7 @@ public sealed class GameFlowController : IDisposable
         GameUiMenuItem selected = items[SelectionIndex];
         if (selected.Command == GameUiCommand.PlaySelectedLevel)
         {
-            if (CurrentMenu != GameUiScreen.LevelSelect ||
+            if (CurrentMenu is not (GameUiScreen.LevelSelect or GameUiScreen.MovementLevelSelect or GameUiScreen.WallLevelSelect or GameUiScreen.AttachmentLevelSelect or GameUiScreen.AquaticLevelSelect or GameUiScreen.CombatLevelSelect) ||
                 selected.Destination is not SceneDestination destination)
                 throw new InvalidOperationException("A level selection requires a destination.");
             RequestPlay(destination.LevelId, destination.EntranceId);
@@ -379,6 +441,21 @@ public sealed class GameFlowController : IDisposable
             case GameUiCommand.OpenLevelSelect:
                 if (CurrentMenu is GameUiScreen.Title or GameUiScreen.Pause)
                     _ui.Push(GameUiScreen.LevelSelect, ActiveScene);
+                break;
+            case GameUiCommand.OpenMovementLevels:
+                if(CurrentMenu==GameUiScreen.LevelSelect&&_movementMenuItems.Count>1)_ui.Push(GameUiScreen.MovementLevelSelect,ActiveScene);
+                break;
+            case GameUiCommand.OpenCombatLevels:
+                if(CurrentMenu==GameUiScreen.LevelSelect&&_combatMenuItems.Count>1)_ui.Push(GameUiScreen.CombatLevelSelect,ActiveScene);
+                break;
+            case GameUiCommand.OpenAquaticLevels:
+                if(CurrentMenu==GameUiScreen.LevelSelect&&_aquaticMenuItems.Count>1)_ui.Push(GameUiScreen.AquaticLevelSelect,ActiveScene);
+                break;
+            case GameUiCommand.OpenAttachmentLevels:
+                if(CurrentMenu==GameUiScreen.LevelSelect&&_attachmentMenuItems.Count>1)_ui.Push(GameUiScreen.AttachmentLevelSelect,ActiveScene);
+                break;
+            case GameUiCommand.OpenWallLevels:
+                if(CurrentMenu==GameUiScreen.LevelSelect&&_wallMenuItems.Count>1)_ui.Push(GameUiScreen.WallLevelSelect,ActiveScene);
                 break;
             case GameUiCommand.PlayMovementGym:
                 RequestPlay(GameLevelIds.MovementGym); break;
